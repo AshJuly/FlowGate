@@ -16,7 +16,7 @@ const (
 	DefaultModuleDir = "/data/adb/modules/ashflow"
 
 	DefaultModuleID   = "ashflow"
-	DefaultModuleName = "AshFlow 按应用代理"
+	DefaultModuleName = "FlowGate 分流代理"
 	DefaultVersion    = "2.0.4"
 	DefaultAuthor     = "AshJuly"
 

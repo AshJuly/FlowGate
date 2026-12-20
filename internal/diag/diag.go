@@ -123,7 +123,7 @@ func BuildFeedback(cfg *config.Config, req FeedbackRequest) *FeedbackResult {
 	}
 
 	var b strings.Builder
-	fmt.Fprintf(&b, "# AshFlow 按应用代理 诊断反馈报告 (by %s)\n", meta.Author)
+	fmt.Fprintf(&b, "# FlowGate 分流代理 诊断反馈报告 (by %s)\n", meta.Author)
 	fmt.Fprintf(&b, "生成时间: %s\n", time.Now().Format(time.RFC3339))
 	fmt.Fprintf(&b, "模块版本: v%s (%s)\n", meta.Version, meta.ID)
 	fmt.Fprintf(&b, "设备环境: %s · Android %s · %s\n", sysInfo.Model, sysInfo.Android, sysInfo.ABI)

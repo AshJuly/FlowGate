@@ -15,7 +15,7 @@ func TestDispatchCoreFlowAndColdBootSafety(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("ASHFLOW_DATA_DIR", tmp)
 	t.Setenv("ASHFLOW_MODULE_DIR", tmp)
-	_ = os.WriteFile(filepath.Join(tmp, "module.prop"), []byte("id=ashflow\nname=AshFlow 按应用代理\nversion=v2.0.0\nauthor=AshJuly\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(tmp, "module.prop"), []byte("id=ashflow\nname=FlowGate 分流代理\nversion=v2.0.0\nauthor=AshJuly\n"), 0o644)
 
 	// 1. Status
 	rawSt, err := Dispatch("status", nil)

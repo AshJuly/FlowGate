@@ -541,6 +541,17 @@ func Dispatch(action string, rawPayload []byte) (any, error) {
 			return BuildStatus(cfg), nil
 		})
 
+	case "sub_update":
+		var req struct {
+			ID   string `json:"id"`
+			Name string `json:"name"`
+			URL  string `json:"url"`
+		}
+		if err := json.Unmarshal(rawPayload, &req); err != nil {
+			return nil, err
+		}
+		return handleSubUpdate(req.ID, req.Name, req.URL)
+
 	case "sub_refresh":
 		var req struct {
 			ID string `json:"id"`
@@ -967,6 +978,96 @@ func handleSubRefresh(id string) (map[string]any, error) {
 			"route":    fetched.Route,
 			"warnings": parsed.Warnings,
 		}, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return res.(map[string]any), nil
+}
+
+func handleSubUpdate(id, name, rawURL string) (map[string]any, error) {
+	rawURL = strings.TrimSpace(rawURL)
+	name = strings.TrimSpace(name)
+	if id == "" {
+		return nil, errors.New("订阅不存在")
+	}
+	cfgSnap, err := config.Load()
+	if err != nil {
+		return nil, err
+	}
+	found := false
+	for _, s := range cfgSnap.Subs {
+		if s.ID == id {
+			found = true
+			break
+		}
+	}
+	if !found {
+		return nil, errors.New("订阅不存在")
+	}
+	var raw []byte
+	var route, userInfo, storedURL string
+	if sub.IsShareURI(rawURL) {
+		raw = []byte(rawURL)
+		route = "分享链接"
+	} else {
+		if rawURL == "" {
+			return nil, errors.New("请填写新的订阅链接")
+		}
+		running, _ := mihomo.IsRunning()
+		proxyPort := 0
+		if running {
+			proxyPort = config.MixedPort
+		}
+		fetched, err := sub.FetchURL(rawURL, proxyPort)
+		if err != nil {
+			return nil, err
+		}
+		raw = fetched.Content
+		route = fetched.Route
+		userInfo = fetched.UserInfo
+		storedURL = sub.ResolveDeepLink(rawURL)
+	}
+	parsed, err := sub.ParseContent(raw)
+	if err != nil {
+		return nil, err
+	}
+	res, err := withLockedConfig(func(cfg *config.Config) (any, error) {
+		idx := -1
+		for i, s := range cfg.Subs {
+			if s.ID == id {
+				idx = i
+				break
+			}
+		}
+		if idx < 0 {
+			return nil, errors.New("订阅已被删除")
+		}
+		target := cfg.Subs[idx]
+		if err := sub.SaveNormalizedProxies(cfg.ResolveSubPath(target.ID), parsed.Proxies); err != nil {
+			return nil, err
+		}
+		if name != "" {
+			target.Name = name
+		}
+		target.URL = storedURL
+		target.SourceFile = ""
+		target.Format = parsed.Format
+		target.Count = len(parsed.Proxies)
+		target.UpdatedAt = time.Now().Format(time.RFC3339)
+		if userInfo != "" {
+			target.UserInfo = userInfo
+		}
+		cfg.Subs[idx] = target
+		if err := config.Save(cfg); err != nil {
+			return nil, err
+		}
+		if cfg.Enabled && cfg.ActiveSubID == target.ID {
+			if err := ApplyRuntime(cfg); err != nil {
+				return nil, err
+			}
+		}
+		return map[string]any{"sub": target, "route": route, "warnings": parsed.Warnings}, nil
 	})
 	if err != nil {
 		return nil, err

@@ -11,7 +11,7 @@ func TestLoadSaveAndModuleMeta(t *testing.T) {
 	t.Setenv("ASHFLOW_DATA_DIR", tmp)
 	t.Setenv("ASHFLOW_MODULE_DIR", tmp)
 
-	prop := "id=ashflow\nname=AshFlow 按应用代理\nversion=v2.0.0\nauthor=AshJuly\n"
+	prop := "id=ashflow\nname=FlowGate 分流代理\nversion=v2.0.0\nauthor=AshJuly\n"
 	if err := os.WriteFile(filepath.Join(tmp, "module.prop"), []byte(prop), 0o644); err != nil {
 		t.Fatal(err)
 	}

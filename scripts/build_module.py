@@ -8,10 +8,10 @@ REPO_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ASSETS_DIR = os.environ.get("ASHFLOW_ASSETS", os.path.join(REPO_DIR, "assets"))
 DIST_DIR = os.path.join(REPO_DIR, "dist")
 STAGE_DIR = os.path.join(DIST_DIR, "stage")
-VERSION = "v2.1.0"
-VERSION_CODE = 20100
+VERSION = "v2.2.0"
+VERSION_CODE = 20200
 OUT_ZIP = os.environ.get(
-    "ASHFLOW_OUT", os.path.join(REPO_DIR, "dist", f"AshFlow-{VERSION}-AshJuly.zip")
+    "ASHFLOW_OUT", os.path.join(REPO_DIR, "dist", f"FlowGate-{VERSION}-AshJuly.zip")
 )
 
 
@@ -72,9 +72,9 @@ def main() -> None:
     write_lf(
         "module.prop",
         """id=ashflow
-name=AshFlow 按应用代理
-version=v2.1.0
-versionCode=20100
+name=FlowGate 分流代理
+version=v2.2.0
+versionCode=20200
 author=AshJuly
 description=按应用与网站域名分流的透明代理：mihomo + TPROXY，支持订阅导入、域名自动分流，不占用系统 VPN 通道。
 """,
@@ -114,7 +114,7 @@ fi
 SKIPUNZIP=0
 
 ui_print "****************************************"
-ui_print "  AshFlow 按应用代理 v2.1.0"
+ui_print "  FlowGate 分流代理 v2.2.0"
 ui_print "  作者：AshJuly"
 ui_print "  Go 守护进程 + mihomo 内核"
 ui_print "****************************************"
@@ -122,7 +122,7 @@ ui_print "****************************************"
 MACHINE="$(uname -m 2>/dev/null)"
 case "$MACHINE" in
   aarch64|arm64) ;;
-  *) abort "当前架构为 $MACHINE，AshFlow 仅支持 arm64 设备" ;;
+  *) abort "当前架构为 $MACHINE，FlowGate 仅支持 arm64 设备" ;;
 esac
 
 for f in bin/mihomo bin/ashflow service.sh uninstall.sh; do
@@ -143,7 +143,7 @@ if [ -d "/data/adb/modules/ksu_proxy" ] && [ ! -f "/data/adb/modules/ksu_proxy/d
   ui_print "! 检测到旧版 ksu_proxy 模块，建议停用或卸载旧模块后重启，可通过备份一键导入旧配置"
 fi
 
-ui_print "- 已安装 AshFlow 与 mihomo v1.19.34"
+ui_print "- 已安装 FlowGate 与 mihomo v1.19.34"
 ui_print "- 刷入完成后请重启设备以激活服务"
 ui_print "- 重启后可在 KernelSU 管理器打开 WebUI 或访问 http://127.0.0.1:8077"
 ui_print "****************************************"

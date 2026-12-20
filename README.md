@@ -1,4 +1,4 @@
-# AshFlow 按应用代理
+# FlowGate 分流代理
 
 KernelSU / SukiSU 模块。Go 守护进程 + mihomo 内核，通过 iptables UID 匹配和 TPROXY/Redir 接管指定应用的流量，不占用系统 VPN 通道。也可以按网站域名分流：访问配置的域名时走代理，其余直连。
 
@@ -29,6 +29,12 @@ KernelSU / SukiSU 模块。Go 守护进程 + mihomo 内核，通过 iptables UID
 | mihomo 控制 API | `127.0.0.1:19090` |
 
 ## 更新记录
+
+### v2.2.0
+
+- 改名 FlowGate，换新图标，界面重构：深色状态面板、列表式数据、扁平分区。
+- 修复浅色模式下概览面板文字看不清的问题。
+- 订阅可直接编辑：点「编辑」改名称和链接，保存即更新，不用删掉重导入。
 
 ### v2.1.0
 

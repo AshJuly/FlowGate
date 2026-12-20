@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#f5f6f8">
-<title>AshFlow · 按应用代理</title>
+<title>FlowGate · 分流代理</title>
 <script>
 (function(){
   try {
@@ -634,7 +634,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 }
 [hidden]{display:none!important}
 
-/* AshFlow console identity: ink panel + ember accent, squared cards, floating nav */
+/* FlowGate console identity: ink panel + ember accent, squared cards, floating nav */
 :root{--radius-xl:14px;--radius-lg:12px;--radius-md:10px;--radius-sm:8px}
 body{background:linear-gradient(180deg,color-mix(in srgb,var(--primary) 5%,var(--surface)),var(--surface) 240px)}
 header.top{background:color-mix(in srgb,var(--surface) 82%,transparent);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid color-mix(in srgb,var(--outline-variant) 55%,transparent)}
@@ -668,6 +668,40 @@ nav.tabs button.active .nav-pill{background:var(--primary-container);color:var(-
 .search{border-radius:10px}
 .input,select{border-radius:10px}
 pre.log{border-radius:10px;font-family:var(--mono)}
+
+/* FlowGate UI: flat sections, dark status panel, list stats */
+:root{--radius-xl:16px;--radius-lg:14px;--radius-md:12px}
+body{background:var(--surface)}
+.wrap{padding-left:16px;padding-right:16px}
+header.top{margin:0 -16px 4px;padding-left:16px;padding-right:16px;background:var(--surface);backdrop-filter:none;border-bottom:0}
+.logo{background:#171b23;color:#ff8a65;box-shadow:none;border-radius:12px}
+.brand h1{font-family:inherit;text-transform:none;letter-spacing:-.02em;font-size:21px}
+.card{background:transparent;border:0;box-shadow:none;padding:14px 2px;border-radius:0}
+.card + .card{border-top:1px solid color-mix(in srgb,var(--outline-variant) 55%,transparent);margin-top:2px}
+.card h2{text-transform:none;letter-spacing:0;font-size:16px}
+.card h2 .h2-l::before{display:none}
+.hero{background:linear-gradient(155deg,#14181f,#1d232e 60%,#2a1d14);color:#eef1f6;border-radius:20px;padding:20px;box-shadow:var(--shadow-2);border:0}
+.hero.hero-on{background:linear-gradient(155deg,#14181f,#1d232e 60%,#2a1d14)}
+.hero.hero-err{background:linear-gradient(155deg,#2a1414,#331a1a 60%,#241417)}
+.hero .hero-title,.hero.hero-on .hero-title,.hero.hero-err .hero-title{color:#fff}
+.hero .hero-desc,.hero.hero-on .hero-desc,.hero.hero-err .hero-desc{color:#b9c2d0}
+.hero .btn{background:rgba(255,255,255,.1);color:#fff}
+.hero .btn.primary{background:var(--primary);color:#fff}
+.hero .grid{display:block;margin-top:14px;border-top:1px solid rgba(255,255,255,.1)}
+.hero .stat{display:flex;align-items:baseline;gap:10px;background:transparent;border:0;border-bottom:1px solid rgba(255,255,255,.07);border-radius:0;padding:9px 2px}
+.hero .stat .k{width:76px;flex:none}
+.hero .stat .v{font-size:16px;margin:0}
+.hero .stat .s{margin-left:auto;text-align:right}
+.sub-card{background:var(--surface-container-lowest);border:1px solid color-mix(in srgb,var(--outline-variant) 55%,transparent);border-left:3px solid transparent;border-radius:14px}
+.sub-card.active{background:var(--surface-container-lowest);border-left-color:var(--primary)}
+.sub-card.active .sub-title,.sub-card.active .sub-meta,.sub-card.active .sub-url{color:inherit}
+.sub-card.active .sub-meta{opacity:.75}
+.sub-edit{border-top:1px dashed color-mix(in srgb,var(--outline-variant) 70%,transparent);padding-top:10px;display:flex;flex-direction:column;gap:8px}
+.field-label{font-size:12px;color:var(--on-surface-variant)}
+nav.tabs{left:0;right:0;bottom:0;border-radius:0;border:0;border-top:1px solid color-mix(in srgb,var(--outline-variant) 55%,transparent);background:color-mix(in srgb,var(--surface) 94%,transparent);box-shadow:none;padding:6px 8px calc(6px + var(--inset-bottom))}
+nav.tabs button .nav-pill{background:transparent!important;width:auto;height:26px}
+nav.tabs button.active{color:var(--primary)}
+.app-row.selected{background:color-mix(in srgb,var(--primary-container) 40%,transparent)}
 </style>
 </head>
 <body>
@@ -676,12 +710,15 @@ pre.log{border-radius:10px;font-family:var(--mono)}
     <div class="brand">
       <div class="logo" aria-hidden="true">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M12 2.5c2.5 3.2 5.5 5.7 5.5 9.8a5.5 5.5 0 0 1-11 0c0-2.6 1.4-4.7 3.1-6.6.4 1.6 1.5 2.5 2.4 3 .2-2.2.1-4.3 0-6.2z"/>
-          <path d="M7.5 19.5c2.4-1.3 6.6-1.3 9 0"/>
+          <circle cx="5" cy="12" r="2.4" fill="currentColor" stroke="none"/>
+          <path d="M7.4 12h3.1c2.5 0 2.5-5 5-5h1.1"/>
+          <path d="M7.4 12h3.1c2.5 0 2.5 5 5 5h1.1"/>
+          <circle cx="19" cy="7" r="2.2"/>
+          <circle cx="19" cy="17" r="2.2"/>
         </svg>
       </div>
       <div class="brand-text">
-        <h1>AshFlow</h1>
+        <h1>FlowGate</h1>
         <p id="brandSub">按应用代理 · 正在同步状态</p>
       </div>
     </div>
@@ -783,7 +820,7 @@ pre.log{border-radius:10px;font-family:var(--mono)}
           <div class="toolbar">
             <div class="search">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
-              <input id="appSearch" placeholder="搜索应用名称或包名" autocomplete="off">
+              <input id="appSearch" type="text" enterkeyhint="search" placeholder="搜索应用名称或包名" autocomplete="off" autocapitalize="none" spellcheck="false">
               <button class="search-clear" id="appSearchClear" type="button" hidden aria-label="清空搜索">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
               </button>
@@ -1207,8 +1244,8 @@ pre.log{border-radius:10px;font-family:var(--mono)}
       </div>
 
       <div class="card" id="docsCard">
-        <h2><span class="h2-l">使用指南与模块架构</span><span class="sub">AshFlow · by AshJuly</span></h2>
-        <div class="hint">查阅 AshFlow 快速配置步骤、Go 守护与防污染分流机制、跨 ROM 排错手册，以及端口与存储路径参考。</div>
+        <h2><span class="h2-l">使用指南与模块架构</span><span class="sub">FlowGate · by AshJuly</span></h2>
+        <div class="hint">查阅 FlowGate 快速配置步骤、Go 守护与防污染分流机制、跨 ROM 排错手册，以及端口与存储路径参考。</div>
         <div class="row mt12">
           <button class="btn primary sm" type="button" data-open-docs="guide">快速上手</button>
           <button class="btn sm" type="button" data-open-docs="features">核心架构</button>
@@ -1231,7 +1268,7 @@ pre.log{border-radius:10px;font-family:var(--mono)}
 
 <dialog class="m3-modal login-modal" id="loginOverlay" closedby="none" aria-labelledby="loginTitle">
   <div class="login-card">
-    <h1 id="loginTitle">解锁 AshFlow 控制台</h1>
+    <h1 id="loginTitle">解锁 FlowGate 控制台</h1>
     <p>请输入面板访问令牌。可在 KernelSU 管理器内置 WebUI「设置 → 浏览器面板」中复制，或读取 <code>/data/adb/ashflow/config.json</code> 中的 <code>panel_token</code> 字段。</p>
     <div class="form">
       <div class="field">
@@ -1286,7 +1323,7 @@ pre.log{border-radius:10px;font-family:var(--mono)}
   <div class="m3-dialog-head">
     <div>
       <h1 id="docsTitle">使用指南与模块架构</h1>
-      <div class="m3-dialog-sub">AshFlow 按应用代理 · by AshJuly</div>
+      <div class="m3-dialog-sub">FlowGate 分流代理 · by AshJuly</div>
     </div>
     <button class="icon-btn" id="docsClose" type="button" aria-label="关闭文档弹窗">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
@@ -1303,12 +1340,12 @@ pre.log{border-radius:10px;font-family:var(--mono)}
   <div class="m3-dialog-body">
     <div class="doc-pane" id="docPane-guide" role="tabpanel">
       <div class="doc-section">
-        <h4>四步启用 AshFlow 透明分流</h4>
+        <h4>四步启用 FlowGate 透明分流</h4>
         <div class="doc-steps">
           <div class="doc-step"><span class="doc-num">1</span><div><b>导入节点订阅源</b><span>前往「订阅」页，粘贴机场订阅地址（原生兼容 Clash / Mihomo YAML、Base64 订阅、<code>clash://</code> 深链，以及 <code>ss / ssr / vmess / vless-reality / trojan / hysteria2 / tuic / anytls</code> 分享链接），或一键扫描手机下载目录中的本地配置文件。</span></div></div>
           <div class="doc-step"><span class="doc-num">2</span><div><b>设定分流应用或网站域名</b><span>在「分流」页勾选需要走代理的 App（可点「+ Google 服务」一键补齐 GMS 全家桶）并点击保存；也可切换到「按网站域名」开启透明嗅探，让未勾选的浏览器在访问指定国外站点时自动走节点。</span></div></div>
           <div class="doc-step"><span class="doc-num">3</span><div><b>开启总开关与并发测速</b><span>点击顶部开关或概览页「启用代理」，守护进程将挂载 <code>ASH_FLW</code> 规则链。随后可在「节点」页并发测速并切换低延迟节点，默认自动剔除「剩余流量/到期提示」假节点。</span></div></div>
-          <div class="doc-step"><span class="doc-num">4</span><div><b>旧版或跨设备一键迁移</b><span>如果你从旧版模块切换至 AshFlow 或更换新手机，前往「设置 → 配置迁移 → 导入迁移」，支持直接扫描并导入 <code>ashflow-backup-*.json</code> 与旧版 <code>ksu-proxy-backup-*.json</code> 备份文件。</span></div></div>
+          <div class="doc-step"><span class="doc-num">4</span><div><b>旧版或跨设备一键迁移</b><span>如果你从旧版模块切换至 FlowGate 或更换新手机，前往「设置 → 配置迁移 → 导入迁移」，支持直接扫描并导入 <code>ashflow-backup-*.json</code> 与旧版 <code>ksu-proxy-backup-*.json</code> 备份文件。</span></div></div>
         </div>
       </div>
     </div>
@@ -1336,7 +1373,7 @@ pre.log{border-radius:10px;font-family:var(--mono)}
       <div class="doc-faq">
         <details open>
           <summary>如何从旧版模块平滑迁移已选应用和订阅？</summary>
-          <p>若手机上仍装有旧版模块，请先在旧版「设置 → 配置迁移」导出一次备份，随后在 KernelSU 管理器中停用或卸载旧版并重启。进入 AshFlow 的「设置 → 配置迁移 → 导入迁移」，点击「扫描备份」即可直接识别并导入旧版 <code>ksu-proxy-backup-*.json</code> 文件。</p>
+          <p>若手机上仍装有旧版模块，请先在旧版「设置 → 配置迁移」导出一次备份，随后在 KernelSU 管理器中停用或卸载旧版并重启。进入 FlowGate 的「设置 → 配置迁移 → 导入迁移」，点击「扫描备份」即可直接识别并导入旧版 <code>ksu-proxy-backup-*.json</code> 文件。</p>
         </details>
         <details>
           <summary>Google Play 商店或 Google 应用提示「未连接到互联网」怎么办？</summary>
@@ -1344,7 +1381,7 @@ pre.log{border-radius:10px;font-family:var(--mono)}
         </details>
         <details>
           <summary>手机应用双开 / 工作资料分身是否支持分流？</summary>
-          <p>原生支持。AshFlow 会同时遍历主用户与多用户（如 ColorOS / HyperOS 双开用户 <code>999</code> 的 <code>99910xxx</code> UID）。新开启某个应用的分身后，在「分流」页重新保存一次或等待 45 秒守护巡检即可自动纳入规则链。</p>
+          <p>原生支持。FlowGate 会同时遍历主用户与多用户（如 ColorOS / HyperOS 双开用户 <code>999</code> 的 <code>99910xxx</code> UID）。新开启某个应用的分身后，在「分流」页重新保存一次或等待 45 秒守护巡检即可自动纳入规则链。</p>
         </details>
         <details>
           <summary>内核内存档位（40M / 80M / 128M）该如何选择？</summary>
@@ -1360,7 +1397,7 @@ pre.log{border-radius:10px;font-family:var(--mono)}
     <div class="doc-pane" id="docPane-about" role="tabpanel" hidden>
       <div class="doc-section">
         <h4>模块信息</h4>
-        <div class="kv" id="docsAboutKv"><span class="k">模块名称</span><span class="v">AshFlow 按应用代理</span></div>
+        <div class="kv" id="docsAboutKv"><span class="k">模块名称</span><span class="v">FlowGate 分流代理</span></div>
       </div>
       <div class="doc-section">
         <h4>端口与路径参考</h4>
@@ -1377,7 +1414,7 @@ pre.log{border-radius:10px;font-family:var(--mono)}
       </div>
       <div class="doc-section">
         <h4>致谢与许可</h4>
-        <p><b>AshFlow 按应用代理</b> 作者 <b>AshJuly</b>。Go 守护进程 + 开源 <code>mihomo</code> (GPL-3.0) 内核。备份与诊断报告中的凭据会脱敏。</p>
+        <p><b>FlowGate 分流代理</b> 作者 <b>AshJuly</b>。Go 守护进程 + 开源 <code>mihomo</code> (GPL-3.0) 内核。备份与诊断报告中的凭据会脱敏。</p>
       </div>
     </div>
   </div>
@@ -1805,7 +1842,7 @@ pre.log{border-radius:10px;font-family:var(--mono)}
     var st = state.status;
     if (!st) return;
     var rows = [
-      ["模块名称", (st && st.name) ? st.name : "AshFlow 按应用代理"],
+      ["模块名称", (st && st.name) ? st.name : "FlowGate 分流代理"],
       ["模块版本", st.version ? ("v" + st.version) : "—"],
       ["模块作者", (st && st.author) ? st.author : "AshJuly"],
       ["mihomo", st.mihomo_version || "—"],
@@ -2186,8 +2223,8 @@ pre.log{border-radius:10px;font-family:var(--mono)}
         $("appsHint").textContent = "已通过系统 PackageManager 加载 " + totalCount + " 个应用（" + named + " 个名称已解析）。";
         return;
       }
-      var chunk = remaining.slice(index, index + 64);
-      index += 64;
+      var chunk = remaining.slice(index, index + 16);
+      index += 16;
       var infos = ksuPackagesInfo(pm, chunk);
       if (mergeKsuInfos(infos, byPkg)) dirty = true;
       // 如果用户正在看系统应用或搜索结果，分批结束时才刷新，避免每批重建 DOM 造成闪烁。
@@ -2196,7 +2233,7 @@ pre.log{border-radius:10px;font-family:var(--mono)}
         scheduleAppsRender(120);
         dirty = false;
       }
-      setTimeout(step, 20);
+      setTimeout(step, 60);
     }
     if (remaining.length) {
       setTimeout(step, 30);
@@ -2216,7 +2253,7 @@ pre.log{border-radius:10px;font-family:var(--mono)}
     }
     if (state.appsLoading) return;
     state.appsLoading = true;
-    state.appsLimit = 60;
+    state.appsLimit = 30;
     state.appsGeneration++;
     state.appsLastSyncAt = Date.now();
     var generation = state.appsGeneration;
@@ -2235,7 +2272,7 @@ pre.log{border-radius:10px;font-family:var(--mono)}
           var priority = [];
           var prioritySet = {};
           apps.forEach(function(a){
-            if (a.selected || (!a.system && priority.length < 80)) {
+            if (a.selected || (!a.system && priority.length < 24)) {
               priority.push(a.package);
               prioritySet[a.package] = 1;
             }
@@ -3114,8 +3151,17 @@ pre.log{border-radius:10px;font-family:var(--mono)}
         '<div class="sub-actions">' +
         (sub.active ? '' : '<button class="btn sm primary" data-sub-action="select" data-id="' + attr(sub.id) + '">使用</button>') +
         (sub.url ? '<button class="btn sm" data-sub-action="refresh" data-id="' + attr(sub.id) + '">更新</button>' : '') +
+        '<button class="btn sm" data-sub-action="edit" data-id="' + attr(sub.id) + '">编辑</button>' +
         (sub.source_file ? '<button class="btn sm" data-sub-action="reload_file" data-path="' + attr(sub.source_file) + '" data-name="' + attr(sub.name) + '">重载文件</button>' : '') +
         '<button class="btn sm danger" data-sub-action="delete" data-id="' + attr(sub.id) + '">删除</button>' +
+        '</div>' +
+        '<div class="sub-edit" id="subEdit-' + attr(sub.id) + '" hidden>' +
+        '<label class="field-label">名称</label>' +
+        '<input class="input" id="subEditName-' + attr(sub.id) + '" value="' + attr(sub.name) + '" autocomplete="off">' +
+        '<label class="field-label">订阅链接</label>' +
+        '<input class="input" id="subEditUrl-' + attr(sub.id) + '" value="' + attr(sub.url || "") + '" placeholder="https://... 或 clash://install-config?url=..." autocomplete="off" spellcheck="false">' +
+        '<div class="sub-actions"><button class="btn sm primary" data-sub-action="edit_save" data-id="' + attr(sub.id) + '">保存并更新</button>' +
+        '<button class="btn sm" data-sub-action="edit_cancel" data-id="' + attr(sub.id) + '">取消</button></div>' +
         '</div></div>';
     }).join("");
   }
@@ -3399,12 +3445,20 @@ pre.log{border-radius:10px;font-family:var(--mono)}
   }
 
   async function subAction(action, id, btn){
+    if (action === "edit" || action === "edit_cancel") {
+      var form = $("subEdit-" + id);
+      if (form) {
+        form.hidden = action === "edit_cancel" ? true : !form.hidden;
+        if (!form.hidden) { var u = $("subEditUrl-" + id); if (u) u.focus(); }
+      }
+      return;
+    }
     if (state.busy) { toast("正在处理中，请稍候"); return; }
     if (action === "delete") {
       if (!confirm("删除这个订阅？当前使用中的订阅会回退到直连或系统代理。")) return;
     }
     state.busy = true;
-    setBusy(btn, true, action === "refresh" ? "更新中" : (action === "select" ? "切换中" : "处理中"));
+    setBusy(btn, true, action === "refresh" || action === "edit_save" ? "更新中" : (action === "select" ? "切换中" : "处理中"));
     try {
       if (action === "select") {
         var st = KSU_MODE
@@ -3440,6 +3494,19 @@ pre.log{border-radius:10px;font-family:var(--mono)}
         }
         await refreshStatus(true);
         toast("订阅已更新，共 " + (result.sub ? result.sub.count : 0) + " 个节点", "ok");
+      } else if (action === "edit_save") {
+        var newName = ($("subEditName-" + id) || {}).value || "";
+        var newUrl = ($("subEditUrl-" + id) || {}).value || "";
+        if (!newUrl.trim()) { toast("请填写订阅链接", "err"); return; }
+        var upd = KSU_MODE
+          ? await runSubJob("sub_update", {id: id, name: newName.trim(), url: newUrl.trim()})
+          : await call("sub_update", {id: id, name: newName.trim(), url: newUrl.trim()});
+        state.nodeData = null;
+        state.nodeRenderKey = "";
+        state.nodeTestGen++;
+        await loadSubs();
+        await refreshStatus(true);
+        toast("订阅已更新，共 " + (upd && upd.sub ? upd.sub.count : 0) + " 个节点", "ok");
       } else if (action === "delete") {
         var stDel = KSU_MODE
           ? await runSubJob("sub_delete", {id: id})
@@ -3743,11 +3810,11 @@ pre.log{border-radius:10px;font-family:var(--mono)}
   function renderDocsAbout(){
     var st = state.status;
     var rows = [
-      ["模块名称", (st && st.name) ? st.name : "AshFlow 按应用代理"],
+      ["模块名称", (st && st.name) ? st.name : "FlowGate 分流代理"],
       ["模块 ID", (st && st.id) ? st.id : "ashflow"],
       ["当前版本", (st && st.version) ? ("v" + st.version) : "v2.0.0"],
       ["模块作者", (st && st.author) ? st.author : "AshJuly"],
-      ["控制与内核", "AshFlow Go Engine + " + ((st && st.mihomo_version) ? ("mihomo " + st.mihomo_version) : "mihomo")],
+      ["控制与内核", "FlowGate Go Engine + " + ((st && st.mihomo_version) ? ("mihomo " + st.mihomo_version) : "mihomo")],
       ["设备环境", st && st.system_info ? ((st.system_info.model || "—") + " · Android " + (st.system_info.android || "—") + " · " + (st.system_info.abi || "")) : "—"]
     ];
     var kv = $("docsAboutKv");
@@ -4135,7 +4202,7 @@ pre.log{border-radius:10px;font-family:var(--mono)}
     });
     if (name === "apps") {
       if (state.apps) renderApps();
-      loadApps(!!state.apps);
+      setTimeout(function(){ if (state.tab === "apps") loadApps(!!state.apps); }, state.apps ? 0 : 400);
       renderDomains();
       updateSavebar();
     }
@@ -4304,14 +4371,14 @@ pre.log{border-radius:10px;font-family:var(--mono)}
       clearTimeout(state.searchTimer);
       state.searchTimer = setTimeout(function(){
         state.query = value;
-        state.appsLimit = 60;
+        state.appsLimit = 30;
         renderApps();
       }, 120);
     });
     $("appSearchClear").addEventListener("click", function(){
       $("appSearch").value = "";
       state.query = "";
-      state.appsLimit = 60;
+      state.appsLimit = 30;
       $("appSearchClear").hidden = true;
       renderApps();
       $("appSearch").focus();
@@ -4319,7 +4386,7 @@ pre.log{border-radius:10px;font-family:var(--mono)}
     Array.prototype.forEach.call(document.querySelectorAll("#appFilter button"), function(btn){
       btn.addEventListener("click", function(){
         state.filter = btn.getAttribute("data-filter");
-        state.appsLimit = 60;
+        state.appsLimit = 30;
         Array.prototype.forEach.call(document.querySelectorAll("#appFilter button"), function(b){ b.classList.remove("active"); });
         btn.classList.add("active");
         renderApps();
@@ -4327,7 +4394,7 @@ pre.log{border-radius:10px;font-family:var(--mono)}
     });
     $("onlySelected").addEventListener("change", function(){
       state.onlySelected = this.checked;
-      state.appsLimit = 60;
+      state.appsLimit = 30;
       renderApps();
     });
     $("appsList").addEventListener("change", onAppToggle);
