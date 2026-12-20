@@ -8,8 +8,8 @@ REPO_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ASSETS_DIR = os.environ.get("ASHFLOW_ASSETS", os.path.join(REPO_DIR, "assets"))
 DIST_DIR = os.path.join(REPO_DIR, "dist")
 STAGE_DIR = os.path.join(DIST_DIR, "stage")
-VERSION = "v2.2.1"
-VERSION_CODE = 20201
+VERSION = "v2.2.2"
+VERSION_CODE = 20202
 OUT_ZIP = os.environ.get(
     "ASHFLOW_OUT", os.path.join(REPO_DIR, "dist", f"FlowGate-{VERSION}-AshJuly.zip")
 )
@@ -73,8 +73,8 @@ def main() -> None:
         "module.prop",
         """id=ashflow
 name=FlowGate 分流代理
-version=v2.2.1
-versionCode=20201
+version=v2.2.2
+versionCode=20202
 author=AshJuly
 description=按应用与网站域名分流的透明代理：mihomo + TPROXY，支持订阅导入、域名自动分流，不占用系统 VPN 通道。
 """,
@@ -114,7 +114,7 @@ fi
 SKIPUNZIP=0
 
 ui_print "****************************************"
-ui_print "  FlowGate 分流代理 v2.2.1"
+ui_print "  FlowGate 分流代理 v2.2.2"
 ui_print "  作者：AshJuly"
 ui_print "  Go 守护进程 + mihomo 内核"
 ui_print "****************************************"
@@ -125,7 +125,7 @@ case "$MACHINE" in
   *) abort "当前架构为 $MACHINE，FlowGate 仅支持 arm64 设备" ;;
 esac
 
-for f in bin/mihomo bin/ashflow service.sh uninstall.sh; do
+for f in bin/mihomo bin/ashflow service.sh uninstall.sh action.sh; do
   if [ -f "$MODPATH/$f" ]; then
     set_perm "$MODPATH/$f" 0 0 0755 2>/dev/null || chmod 0755 "$MODPATH/$f" 2>/dev/null || true
   fi
@@ -143,10 +143,48 @@ if [ -d "/data/adb/modules/ksu_proxy" ] && [ ! -f "/data/adb/modules/ksu_proxy/d
   ui_print "! 检测到旧版 ksu_proxy 模块，建议停用或卸载旧模块后重启，可通过备份一键导入旧配置"
 fi
 
+# 热更新：旧守护进程在运行时直接切换到新版本，无需重启
+if [ -f /data/adb/ashflow/runtime/daemon.pid ] && kill -0 "$(cat /data/adb/ashflow/runtime/daemon.pid 2>/dev/null)" 2>/dev/null; then
+  ui_print "- 检测到正在运行的旧版本，热切换到新版本..."
+  kill "$(cat /data/adb/ashflow/runtime/daemon.pid)" 2>/dev/null
+  sleep 1
+  export GOGC=25
+  export GOMEMLIMIT=12MiB
+  if command -v setsid >/dev/null 2>&1; then
+    setsid "$MODPATH/bin/ashflow" service >>/data/adb/ashflow/runtime/boot.log 2>&1 </dev/null &
+  else
+    "$MODPATH/bin/ashflow" service >>/data/adb/ashflow/runtime/boot.log 2>&1 </dev/null &
+  fi
+  ui_print "- 热切换完成，WebUI 界面更新需重启或软重启后生效"
+fi
+
 ui_print "- 已安装 FlowGate 与 mihomo v1.19.34"
-ui_print "- 刷入完成后请重启设备以激活服务"
+ui_print "- 首次安装请重启设备以激活服务；升级可热切换"
 ui_print "- 重启后可在 KernelSU 管理器打开 WebUI 或访问 http://127.0.0.1:8077"
 ui_print "****************************************"
+""",
+    )
+
+    write_lf(
+        "action.sh",
+        """#!/system/bin/sh
+MODDIR=${0%/*}
+DATA_DIR=/data/adb/ashflow
+BIN="$MODDIR/bin/ashflow"
+echo "重启 FlowGate 服务..."
+if [ -f "$DATA_DIR/runtime/daemon.pid" ]; then
+  kill "$(cat "$DATA_DIR/runtime/daemon.pid")" 2>/dev/null
+  sleep 1
+fi
+export GOGC=25
+export GOMEMLIMIT=12MiB
+if command -v setsid >/dev/null 2>&1; then
+  setsid "$BIN" service >>"$DATA_DIR/runtime/boot.log" 2>&1 </dev/null &
+else
+  "$BIN" service >>"$DATA_DIR/runtime/boot.log" 2>&1 </dev/null &
+fi
+sleep 2
+echo "已重启，可打开 WebUI 查看状态"
 """,
     )
 
@@ -168,6 +206,7 @@ rm -rf "$DATA_DIR"
         "bin/ashflow",
         "service.sh",
         "uninstall.sh",
+        "action.sh",
         "customize.sh",
     }
 
