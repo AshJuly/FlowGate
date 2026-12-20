@@ -4366,10 +4366,10 @@ input,textarea,select{-webkit-user-select:text;user-select:text}
     });
 
     var appSearchComposing = false;
-    var state.appSearchRefocused = false;
+    state.appSearchRefocused = false;
     $("appSearch").addEventListener("focus", function(){
-      if (appSearchRefocused) return;
-      appSearchRefocused = true;
+      if (state.appSearchRefocused) return;
+      state.appSearchRefocused = true;
       var el = this;
       setTimeout(function(){ el.blur(); setTimeout(function(){ el.focus(); }, 60); }, 30);
     });
