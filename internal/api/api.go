@@ -1,0 +1,1106 @@
+package api
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"ashflow/internal/apps"
+	"ashflow/internal/config"
+	"ashflow/internal/diag"
+	"ashflow/internal/mihomo"
+	"ashflow/internal/netrules"
+	"ashflow/internal/sub"
+)
+
+type Envelope struct {
+	OK    bool   `json:"ok"`
+	Data  any    `json:"data,omitempty"`
+	Error string `json:"error,omitempty"`
+}
+
+type JobRecord struct {
+	ID      string          `json:"id"`
+	Kind    string          `json:"kind"`
+	Payload json.RawMessage `json:"payload,omitempty"`
+	State   string          `json:"state"` // "running", "done", "error"
+	Result  any             `json:"result,omitempty"`
+	Error   string          `json:"error,omitempty"`
+}
+
+type PanelStatus struct {
+	Enabled bool     `json:"enabled"`
+	Bind    string   `json:"bind"`
+	Port    int      `json:"port"`
+	Token   string   `json:"token"`
+	URLs    []string `json:"urls"`
+}
+
+type StatusResponse struct {
+	ID                 string            `json:"id"`
+	Name               string            `json:"name"`
+	Version            string            `json:"version"`
+	Author             string            `json:"author"`
+	MihomoVersion      string            `json:"mihomo_version"`
+	Enabled            bool              `json:"enabled"`
+	CoreRunning        bool              `json:"core_running"`
+	CorePID            int               `json:"core_pid"`
+	CoreMemoryMB       float64           `json:"core_memory_mb"`
+	CoreUptime         string            `json:"core_uptime"`
+	DaemonRunning      bool              `json:"daemon_running"`
+	RulesApplied       bool              `json:"rules_applied"`
+	SelectedPackages   []string          `json:"selected_packages"`
+	SelectedCount      int               `json:"selected_count"`
+	AppliedUIDCount    int               `json:"applied_uid_count"`
+	DomainProxyEnabled bool              `json:"domain_proxy_enabled"`
+	DomainRules        []string          `json:"domain_rules"`
+	DomainCount        int               `json:"domain_count"`
+	IPv6               bool              `json:"ipv6"`
+	DNSIntercept       bool              `json:"dns_intercept"`
+	MemoryProfile      string            `json:"memory_profile"`
+	UseSystemProxy     bool              `json:"use_system_proxy"`
+	BypassSystemProxy  bool              `json:"bypass_system_proxy"`
+	ActiveSub          *config.SubMeta   `json:"active_sub"`
+	Node               string            `json:"node"`
+	ProxyNodes         []string          `json:"proxy_nodes"`
+	SystemProxy        *apps.SystemProxy `json:"system_proxy"`
+	SystemInfo         apps.SystemInfo   `json:"system_info"`
+	Panel              PanelStatus       `json:"panel"`
+	TProxyPort         int               `json:"tproxy_port"`
+	MixedPort          int               `json:"mixed_port"`
+	ControllerPort     int               `json:"controller_port"`
+	ModuleDir          string            `json:"module_dir"`
+	DataDir            string            `json:"data_dir"`
+	AppsStamp          string            `json:"apps_stamp"`
+	Warnings           []string          `json:"warnings"`
+	LastError          string            `json:"last_error,omitempty"`
+}
+
+func DaemonPIDPath() string     { return filepath.Join(config.RuntimeDir(), "daemon.pid") }
+func DaemonVersionPath() string { return filepath.Join(config.RuntimeDir(), "daemon.version") }
+func BootLogPath() string       { return filepath.Join(config.RuntimeDir(), "boot.log") }
+func LastErrorPath() string     { return filepath.Join(config.RuntimeDir(), "last_error.txt") }
+
+// TruncateRuntimeLogs 截断 boot/core 日志到 512KB 以内。
+func TruncateRuntimeLogs() {
+	diag.TruncateLogFile(BootLogPath())
+	diag.TruncateLogFile(mihomo.CoreLogPath())
+}
+
+func recordLastError(err error) {
+	if err == nil {
+		_ = os.Remove(LastErrorPath())
+		return
+	}
+	_ = os.WriteFile(LastErrorPath(), []byte(err.Error()), 0o600)
+}
+
+func readLastError() string {
+	b, err := os.ReadFile(LastErrorPath())
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(b))
+}
+
+func ReadDaemonPID() int {
+	b, err := os.ReadFile(DaemonPIDPath())
+	if err != nil {
+		return 0
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	if err != nil || pid <= 0 {
+		return 0
+	}
+	if _, err := os.Stat(fmt.Sprintf("/proc/%d", pid)); err != nil {
+		return 0
+	}
+	if cmdline, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid)); err == nil {
+		s := string(cmdline)
+		if !strings.Contains(s, "ashflow") && !strings.Contains(s, "ksu-proxy") {
+			return 0
+		}
+	}
+	return pid
+}
+
+func IsDaemonRunning() bool {
+	return ReadDaemonPID() > 0
+}
+
+// EnsureLatestDaemon hot-replaces an older background daemon when the module is updated without rebooting.
+func EnsureLatestDaemon() {
+	pid := ReadDaemonPID()
+	if pid <= 0 || pid == os.Getpid() {
+		return
+	}
+	meta := config.ReadModuleMeta(config.ModuleDir())
+	verBytes, err := os.ReadFile(DaemonVersionPath())
+	if err == nil && strings.TrimSpace(string(verBytes)) == meta.Version {
+		return
+	}
+	// Version mismatch -> restart daemon seamlessly
+	if proc, err := os.FindProcess(pid); err == nil {
+		_ = proc.Signal(syscall.SIGTERM)
+		time.Sleep(250 * time.Millisecond)
+	}
+	if exe, err := os.Executable(); err == nil {
+		diag.TruncateLogFile(BootLogPath())
+		logFile, _ := os.OpenFile(BootLogPath(), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+		cmd := exec.Command(exe, "service")
+		if logFile != nil {
+			cmd.Stdout = logFile
+			cmd.Stderr = logFile
+		}
+		if cmd.Start() == nil {
+			_ = cmd.Process.Release()
+		}
+		if logFile != nil {
+			logFile.Close()
+		}
+	}
+}
+
+func BuildStatus(cfg *config.Config) *StatusResponse {
+	meta := config.ReadModuleMeta(config.ModuleDir())
+	coreRunning, corePID := mihomo.IsRunning()
+	daemonRunning := IsDaemonRunning()
+	rulesApplied := netrules.IsApplied()
+	uids, _ := apps.ResolveUIDs(cfg.SelectedPackages)
+	sysProxy := apps.DetectSystemProxy()
+	sysInfo := apps.GetSystemInfo()
+
+	var nodeNow string
+	var proxyNodes []string
+	if coreRunning {
+		if nl := mihomo.GetNodeList(cfg.ControllerSecret); nl != nil {
+			nodeNow = nl.Now
+			if len(nl.Nodes) > 0 {
+				proxyNodes = append(proxyNodes, nl.Auto)
+				for _, n := range nl.Nodes {
+					proxyNodes = append(proxyNodes, n.Name)
+				}
+			}
+		}
+	}
+
+	lastErr := readLastError()
+	var warnings []string
+	if lastErr != "" {
+		warnings = append(warnings, "最近一次启用/重载失败: "+lastErr)
+	}
+	if cfg.Enabled && !coreRunning {
+		warnings = append(warnings, "代理已启用，但 mihomo 内核未运行，请点击「重载」或检查内核日志。")
+	}
+	if cfg.Enabled && coreRunning && !rulesApplied && (len(uids) > 0 || (cfg.DomainProxyEnabled && len(cfg.DomainRules) > 0)) {
+		warnings = append(warnings, "内核已运行，但透明代理规则未生效，请点击「重载」重新下发。")
+	}
+	if cfg.Enabled && len(cfg.SelectedPackages) == 0 && !(cfg.DomainProxyEnabled && len(cfg.DomainRules) > 0) {
+		warnings = append(warnings, "尚未选择任何代理应用或网站域名。")
+	}
+	if cfg.ActiveSub() == nil && !(cfg.UseSystemProxy && sysProxy != nil) {
+		warnings = append(warnings, "尚未导入可用订阅，请在「订阅」页导入机场链接或本地配置。")
+	}
+
+	pInfo := cfg.PanelInfo()
+	urls := panelURLs(pInfo)
+	return &StatusResponse{
+		ID:                 meta.ID,
+		Name:               meta.Name,
+		Version:            meta.Version,
+		Author:             meta.Author,
+		MihomoVersion:      mihomo.Version(),
+		Enabled:            cfg.Enabled,
+		CoreRunning:        coreRunning,
+		CorePID:            corePID,
+		CoreMemoryMB:       mihomo.MemoryMB(corePID),
+		CoreUptime:         mihomo.Uptime(),
+		DaemonRunning:      daemonRunning,
+		RulesApplied:       rulesApplied,
+		SelectedPackages:   cfg.SelectedPackages,
+		SelectedCount:      len(cfg.SelectedPackages),
+		AppliedUIDCount:    len(uids),
+		DomainProxyEnabled: cfg.DomainProxyEnabled,
+		DomainRules:        cfg.DomainRules,
+		DomainCount:        len(cfg.DomainRules),
+		IPv6:               cfg.IPv6,
+		DNSIntercept:       cfg.DNSIntercept,
+		MemoryProfile:      cfg.MemoryProfile,
+		UseSystemProxy:     cfg.UseSystemProxy,
+		BypassSystemProxy:  cfg.BypassSystemProxy,
+		ActiveSub:          cfg.ActiveSub(),
+		Node:               nodeNow,
+		ProxyNodes:         proxyNodes,
+		SystemProxy:        sysProxy,
+		SystemInfo:         sysInfo,
+		Panel: PanelStatus{
+			Enabled: pInfo.Enabled,
+			Bind:    pInfo.Bind,
+			Port:    pInfo.Port,
+			Token:   pInfo.Token,
+			URLs:    urls,
+		},
+		TProxyPort:     config.TProxyPort,
+		MixedPort:      config.MixedPort,
+		ControllerPort: config.ControllerPort,
+		ModuleDir:      config.ModuleDir(),
+		DataDir:        config.DataDir(),
+		AppsStamp:      apps.AppsStamp(),
+		Warnings:       warnings,
+	}
+}
+
+func panelURLs(p config.PanelConfig) []string {
+	if !p.Enabled {
+		return []string{}
+	}
+	urls := []string{fmt.Sprintf("http://127.0.0.1:%d/?token=%s", p.Port, p.Token)}
+	if p.Bind == "0.0.0.0" || p.Bind == "::" {
+		if ifaces, err := net.InterfaceAddrs(); err == nil {
+			for _, a := range ifaces {
+				ipNet, ok := a.(*net.IPNet)
+				if !ok || ipNet.IP.IsLoopback() {
+					continue
+				}
+				if v4 := ipNet.IP.To4(); v4 != nil {
+					urls = append(urls, fmt.Sprintf("http://%s:%d/?token=%s", v4.String(), p.Port, p.Token))
+				}
+			}
+		}
+	}
+	return urls
+}
+
+// ApplyRuntime reconciles mihomo + iptables to match cfg.Enabled.
+// 失败时撤除分流规则兜底直连（fail-open），并把错误落盘供状态页展示。
+func ApplyRuntime(cfg *config.Config) error {
+	err := applyRuntime(cfg)
+	recordLastError(err)
+	return err
+}
+
+func applyRuntime(cfg *config.Config) error {
+	if !cfg.Enabled {
+		netrules.Clear()
+		_ = mihomo.Stop()
+		return nil
+	}
+	sysProxy := apps.DetectSystemProxy()
+	if err := mihomo.Start(cfg, sysProxy); err != nil {
+		netrules.Clear()
+		return err
+	}
+	uids, _ := apps.ResolveUIDs(cfg.SelectedPackages)
+	if err := netrules.Apply(cfg, uids, sysProxy); err != nil {
+		netrules.Clear()
+		return err
+	}
+	return nil
+}
+
+func withLockedConfig(fn func(*config.Config) (any, error)) (any, error) {
+	var out any
+	err := config.WithLock(func() error {
+		cfg, loadErr := config.Load()
+		if loadErr != nil {
+			return loadErr
+		}
+		res, fnErr := fn(cfg)
+		out = res
+		return fnErr
+	})
+	return out, err
+}
+
+// Dispatch handles any of the 28 WebUI / CLI API actions.
+func Dispatch(action string, rawPayload []byte) (any, error) {
+	if len(rawPayload) == 0 {
+		rawPayload = []byte("{}")
+	}
+	if os.PathSeparator == '/' && action != "sub_job_status" {
+		EnsureLatestDaemon()
+	}
+
+	switch action {
+	case "status":
+		cfg, err := config.Load()
+		if err != nil {
+			return nil, err
+		}
+		return BuildStatus(cfg), nil
+
+	case "enable":
+		return withLockedConfig(func(cfg *config.Config) (any, error) {
+			cfg.Enabled = true
+			if err := config.Save(cfg); err != nil {
+				return nil, err
+			}
+			if err := ApplyRuntime(cfg); err != nil {
+				// 拒绝启用：回滚开关，规则已被 ApplyRuntime 撤除。
+				cfg.Enabled = false
+				_ = config.Save(cfg)
+				return nil, err
+			}
+			return BuildStatus(cfg), nil
+		})
+
+	case "disable":
+		return withLockedConfig(func(cfg *config.Config) (any, error) {
+			cfg.Enabled = false
+			if err := config.Save(cfg); err != nil {
+				return nil, err
+			}
+			_ = ApplyRuntime(cfg)
+			return BuildStatus(cfg), nil
+		})
+
+	case "reload":
+		return withLockedConfig(func(cfg *config.Config) (any, error) {
+			if err := ApplyRuntime(cfg); err != nil {
+				return nil, err
+			}
+			return BuildStatus(cfg), nil
+		})
+
+	case "rules":
+		var req struct {
+			Packages []string `json:"packages"`
+		}
+		if err := json.Unmarshal(rawPayload, &req); err != nil {
+			return nil, err
+		}
+		return withLockedConfig(func(cfg *config.Config) (any, error) {
+			cfg.SelectedPackages = req.Packages
+			if err := config.Save(cfg); err != nil {
+				return nil, err
+			}
+			if cfg.Enabled {
+				domActive := cfg.DomainProxyEnabled && len(cfg.DomainRules) > 0
+				running, _ := mihomo.IsRunning()
+				if !running || !mihomo.PortsHealthy(domActive) {
+					// 内核死了先尝试拉起（含新名单规则），拉不起来不下规则并报错。
+					if err := ApplyRuntime(cfg); err != nil {
+						return nil, fmt.Errorf("内核未运行且拉起失败，未下发规则: %w", err)
+					}
+				} else {
+					uids, _ := apps.ResolveUIDs(cfg.SelectedPackages)
+					sysProxy := apps.DetectSystemProxy()
+					if err := netrules.Apply(cfg, uids, sysProxy); err != nil {
+						netrules.Clear()
+						return nil, err
+					}
+				}
+			}
+			return BuildStatus(cfg), nil
+		})
+
+	case "domain_rules":
+		var req struct {
+			DomainProxyEnabled *bool     `json:"domain_proxy_enabled"`
+			DomainRules        *[]string `json:"domain_rules"`
+		}
+		if err := json.Unmarshal(rawPayload, &req); err != nil {
+			return nil, err
+		}
+		return withLockedConfig(func(cfg *config.Config) (any, error) {
+			if req.DomainProxyEnabled != nil {
+				cfg.DomainProxyEnabled = *req.DomainProxyEnabled
+			}
+			if req.DomainRules != nil {
+				cfg.DomainRules = *req.DomainRules
+			}
+			if err := config.Save(cfg); err != nil {
+				return nil, err
+			}
+			if cfg.Enabled {
+				if err := ApplyRuntime(cfg); err != nil {
+					return nil, err
+				}
+			}
+			return BuildStatus(cfg), nil
+		})
+
+	case "config_set":
+		var req struct {
+			IPv6              *bool   `json:"ipv6"`
+			DNSIntercept      *bool   `json:"dns_intercept"`
+			MemoryProfile     *string `json:"memory_profile"`
+			UseSystemProxy    *bool   `json:"use_system_proxy"`
+			BypassSystemProxy *bool   `json:"bypass_system_proxy"`
+		}
+		if err := json.Unmarshal(rawPayload, &req); err != nil {
+			return nil, err
+		}
+		return withLockedConfig(func(cfg *config.Config) (any, error) {
+			if req.IPv6 != nil {
+				cfg.IPv6 = *req.IPv6
+			}
+			if req.DNSIntercept != nil {
+				cfg.DNSIntercept = *req.DNSIntercept
+			}
+			if req.MemoryProfile != nil {
+				cfg.MemoryProfile = *req.MemoryProfile
+			}
+			if req.UseSystemProxy != nil {
+				cfg.UseSystemProxy = *req.UseSystemProxy
+			}
+			if req.BypassSystemProxy != nil {
+				cfg.BypassSystemProxy = *req.BypassSystemProxy
+			}
+			if err := config.Save(cfg); err != nil {
+				return nil, err
+			}
+			if cfg.Enabled {
+				if err := ApplyRuntime(cfg); err != nil {
+					return nil, err
+				}
+			}
+			return BuildStatus(cfg), nil
+		})
+
+	case "apps":
+		list := apps.ListInstalled()
+		return map[string]any{
+			"apps":          list,
+			"apps_stamp":    apps.AppsStamp(),
+			"meta_building": false,
+		}, nil
+
+	case "subs":
+		cfg, err := config.Load()
+		if err != nil {
+			return nil, err
+		}
+		out := make([]config.SubMeta, 0, len(cfg.Subs))
+		for _, s := range cfg.Subs {
+			s.Active = (s.ID == cfg.ActiveSubID)
+			out = append(out, s)
+		}
+		return map[string]any{"subs": out}, nil
+
+	case "sub_local_files":
+		return map[string]any{"files": sub.ScanLocalFiles(false)}, nil
+
+	case "sub_probe":
+		var req struct {
+			URL string `json:"url"`
+		}
+		if err := json.Unmarshal(rawPayload, &req); err != nil {
+			return nil, err
+		}
+		return handleSubProbe(req.URL)
+
+	case "sub_import", "import":
+		var req struct {
+			URL      string `json:"url"`
+			FilePath string `json:"file_path"`
+			Content  string `json:"content"`
+			Name     string `json:"name"`
+		}
+		if err := json.Unmarshal(rawPayload, &req); err != nil {
+			return nil, err
+		}
+		// Fetch/parse outside the global lock so slow network fetches don't block UI status polling!
+		return handleSubImport(req.URL, req.FilePath, req.Content, req.Name)
+
+	case "sub_select":
+		var req struct {
+			ID string `json:"id"`
+		}
+		if err := json.Unmarshal(rawPayload, &req); err != nil {
+			return nil, err
+		}
+		return withLockedConfig(func(cfg *config.Config) (any, error) {
+			found := false
+			for _, s := range cfg.Subs {
+				if s.ID == req.ID {
+					found = true
+					break
+				}
+			}
+			if !found {
+				return nil, errors.New("订阅不存在")
+			}
+			cfg.ActiveSubID = req.ID
+			if err := config.Save(cfg); err != nil {
+				return nil, err
+			}
+			if cfg.Enabled {
+				if err := ApplyRuntime(cfg); err != nil {
+					return nil, err
+				}
+			}
+			return BuildStatus(cfg), nil
+		})
+
+	case "sub_refresh":
+		var req struct {
+			ID string `json:"id"`
+		}
+		if err := json.Unmarshal(rawPayload, &req); err != nil {
+			return nil, err
+		}
+		return handleSubRefresh(req.ID)
+
+	case "sub_delete":
+		var req struct {
+			ID string `json:"id"`
+		}
+		if err := json.Unmarshal(rawPayload, &req); err != nil {
+			return nil, err
+		}
+		return withLockedConfig(func(cfg *config.Config) (any, error) {
+			next := make([]config.SubMeta, 0, len(cfg.Subs))
+			for _, s := range cfg.Subs {
+				if s.ID == req.ID {
+					_ = os.Remove(cfg.ResolveSubPath(s.ID))
+					continue
+				}
+				next = append(next, s)
+			}
+			cfg.Subs = next
+			if cfg.ActiveSubID == req.ID {
+				if len(next) > 0 {
+					cfg.ActiveSubID = next[0].ID
+				} else {
+					cfg.ActiveSubID = ""
+				}
+			}
+			if err := config.Save(cfg); err != nil {
+				return nil, err
+			}
+			if cfg.Enabled {
+				_ = ApplyRuntime(cfg)
+			}
+			return BuildStatus(cfg), nil
+		})
+
+	case "node_list":
+		cfg, err := config.Load()
+		if err != nil {
+			return nil, err
+		}
+		return mihomo.GetNodeList(cfg.ControllerSecret), nil
+
+	case "node_test":
+		cfg, err := config.Load()
+		if err != nil {
+			return nil, err
+		}
+		var req struct {
+			Name string `json:"name"`
+		}
+		_ = json.Unmarshal(rawPayload, &req)
+		name := strings.TrimSpace(req.Name)
+		if name == "" {
+			if nl := mihomo.GetNodeList(cfg.ControllerSecret); nl != nil {
+				name = nl.Now
+			}
+		}
+		if name == "" {
+			return nil, errors.New("当前没有可测试的节点")
+		}
+		delay, cached, testedAt, testErr := mihomo.TestSingleNodeWithCache(cfg.ControllerSecret, name)
+		res := map[string]any{
+			"name":         name,
+			"delay":        delay,
+			"cached_delay": cached,
+			"tested_at":    testedAt,
+		}
+		if testErr != nil {
+			res["stale"] = true
+			res["error"] = testErr.Error()
+		}
+		return res, nil
+
+	case "node_test_all":
+		cfg, err := config.Load()
+		if err != nil {
+			return nil, err
+		}
+		return mihomo.TestAllNodes(cfg.ControllerSecret, nil)
+
+	case "node_select":
+		var req struct {
+			Node string `json:"node"`
+		}
+		if err := json.Unmarshal(rawPayload, &req); err != nil || strings.TrimSpace(req.Node) == "" {
+			return nil, errors.New("节点名称不能为空")
+		}
+		return withLockedConfig(func(cfg *config.Config) (any, error) {
+			if err := mihomo.SelectProxy(cfg.ControllerSecret, mihomo.GroupMain, req.Node); err != nil {
+				return nil, err
+			}
+			cfg.SelectedNode = req.Node
+			_ = config.Save(cfg)
+			return BuildStatus(cfg), nil
+		})
+
+	case "logs":
+		var req struct {
+			Source string `json:"source"`
+			Lines  int    `json:"lines"`
+		}
+		_ = json.Unmarshal(rawPayload, &req)
+		if req.Lines <= 0 {
+			req.Lines = 120
+		}
+		if req.Lines > 2000 {
+			req.Lines = 2000
+		}
+		src := req.Source
+		var text string
+		switch src {
+		case "daemon":
+			text = diag.Redact(diag.ReadLogTail(BootLogPath(), req.Lines))
+		case "rules":
+			text = netrules.DumpRules()
+		default:
+			src = "core"
+			text = diag.Redact(diag.ReadLogTail(mihomo.CoreLogPath(), req.Lines))
+		}
+		var lineList []string
+		trimmed := strings.TrimSpace(text)
+		if trimmed != "" && trimmed != "（暂无日志）" {
+			lineList = strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
+		} else {
+			lineList = []string{}
+		}
+		return map[string]any{
+			"source": src,
+			"text":   text,
+			"lines":  lineList,
+		}, nil
+
+	case "sysproxy_refresh":
+		return map[string]any{"system_proxy": apps.DetectSystemProxy()}, nil
+
+	case "token_reset":
+		return withLockedConfig(func(cfg *config.Config) (any, error) {
+			cfg.PanelToken = config.RandomHex(16)
+			if err := config.Save(cfg); err != nil {
+				return nil, err
+			}
+			return map[string]any{"token": cfg.PanelToken}, nil
+		})
+
+	case "feedback_export":
+		cfg, err := config.Load()
+		if err != nil {
+			return nil, err
+		}
+		var req diag.FeedbackRequest
+		_ = json.Unmarshal(rawPayload, &req)
+		return diag.BuildFeedback(cfg, req), nil
+
+	case "config_backup_files":
+		return map[string]any{"files": sub.ScanLocalFiles(true)}, nil
+
+	case "config_export":
+		cfg, err := config.Load()
+		if err != nil {
+			return nil, err
+		}
+		var req struct {
+			IncludeSubs bool `json:"include_subs"`
+		}
+		_ = json.Unmarshal(rawPayload, &req)
+		return diag.ExportBackup(cfg, req.IncludeSubs)
+
+	case "config_import":
+		var req diag.ImportBackupRequest
+		if err := json.Unmarshal(rawPayload, &req); err != nil {
+			return nil, err
+		}
+		return withLockedConfig(func(cfg *config.Config) (any, error) {
+			res, err := diag.ImportBackup(cfg, req)
+			if err != nil {
+				return nil, err
+			}
+			if cfg.Enabled {
+				if err := ApplyRuntime(cfg); err != nil {
+					res.Warning = err.Error()
+				}
+			}
+			res.Status = BuildStatus(cfg)
+			return res, nil
+		})
+
+	case "sub_job_start":
+		return StartAsyncJob(rawPayload)
+
+	case "sub_job_status":
+		var req struct {
+			ID string `json:"id"`
+		}
+		if err := json.Unmarshal(rawPayload, &req); err != nil || strings.TrimSpace(req.ID) == "" {
+			return nil, errors.New("任务 ID 无效")
+		}
+		return ReadJobStatus(req.ID)
+
+	default:
+		return nil, fmt.Errorf("未知操作: %s", action)
+	}
+}
+
+func handleSubProbe(rawURL string) (map[string]any, error) {
+	rawURL = strings.TrimSpace(rawURL)
+	if rawURL == "" {
+		return nil, errors.New("请输入订阅链接")
+	}
+	if sub.IsShareURI(rawURL) {
+		parsed, err := sub.ParseContent([]byte(rawURL))
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{
+			"format":   parsed.Format,
+			"count":    len(parsed.Proxies),
+			"route":    "本地解析",
+			"size":     len(rawURL),
+			"warnings": parsed.Warnings,
+		}, nil
+	}
+	running, _ := mihomo.IsRunning()
+	proxyPort := 0
+	if running {
+		proxyPort = config.MixedPort
+	}
+	fetched, err := sub.FetchURL(rawURL, proxyPort)
+	if err != nil {
+		return nil, err
+	}
+	parsed, err := sub.ParseContent(fetched.Content)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{
+		"format":       parsed.Format,
+		"count":        len(parsed.Proxies),
+		"route":        fetched.Route,
+		"status":       fetched.StatusCode,
+		"content_type": fetched.ContentType,
+		"size":         len(fetched.Content),
+		"warnings":     parsed.Warnings,
+	}, nil
+}
+
+func handleSubImport(rawURL, filePath, content, name string) (map[string]any, error) {
+	var raw []byte
+	var route, finalURL, userInfo, sourceFile string
+	storedURL := ""
+
+	switch {
+	case strings.TrimSpace(filePath) != "":
+		b, err := os.ReadFile(filePath)
+		if err != nil {
+			return nil, fmt.Errorf("读取本地文件失败: %w", err)
+		}
+		raw = b
+		sourceFile = filePath
+		route = "本地文件"
+		if name == "" {
+			base := filepath.Base(filePath)
+			name = strings.TrimSuffix(base, filepath.Ext(base))
+		}
+	case strings.TrimSpace(content) != "":
+		raw = []byte(content)
+		route = "手动粘贴"
+		if name == "" {
+			name = "手动配置 " + time.Now().Format("01-02 15:04")
+		}
+	case strings.TrimSpace(rawURL) != "":
+		rawURL = strings.TrimSpace(rawURL)
+		if sub.IsShareURI(rawURL) {
+			raw = []byte(rawURL)
+			route = "分享链接"
+			if name == "" {
+				name = "节点分享 " + time.Now().Format("01-02 15:04")
+			}
+		} else {
+			running, _ := mihomo.IsRunning()
+			proxyPort := 0
+			if running {
+				proxyPort = config.MixedPort
+			}
+			fetched, err := sub.FetchURL(rawURL, proxyPort)
+			if err != nil {
+				return nil, err
+			}
+			raw = fetched.Content
+			route = fetched.Route
+			finalURL = fetched.FinalURL
+			userInfo = fetched.UserInfo
+			storedURL = sub.ResolveDeepLink(rawURL)
+			if name == "" {
+				name = "机场订阅 " + time.Now().Format("01-02 15:04")
+			}
+		}
+	default:
+		return nil, errors.New("请提供订阅链接、本地文件或配置内容")
+	}
+
+	parsed, err := sub.ParseContent(raw)
+	if err != nil {
+		return nil, err
+	}
+
+	res, err := withLockedConfig(func(cfg *config.Config) (any, error) {
+		id := "sub_" + config.RandomHex(6)
+		filename := id + ".yaml"
+		if err := sub.SaveNormalizedProxies(filepath.Join(config.SubsDir(), filename), parsed.Proxies); err != nil {
+			return nil, err
+		}
+		meta := config.SubMeta{
+			ID:         id,
+			Name:       strings.TrimSpace(name),
+			Filename:   filename,
+			URL:        storedURL,
+			SourceFile: sourceFile,
+			Format:     parsed.Format,
+			Count:      len(parsed.Proxies),
+			UpdatedAt:  time.Now().Format(time.RFC3339),
+			UserInfo:   userInfo,
+			Active:     true,
+		}
+		cfg.Subs = append(cfg.Subs, meta)
+		cfg.ActiveSubID = id
+		if err := config.Save(cfg); err != nil {
+			return nil, err
+		}
+		if cfg.Enabled {
+			_ = ApplyRuntime(cfg)
+		}
+		return map[string]any{
+			"sub":       meta,
+			"route":     route,
+			"final_url": finalURL,
+			"warnings":  parsed.Warnings,
+		}, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return res.(map[string]any), nil
+}
+
+// RefreshSubByID 供 daemon 每日自动更新复用手动刷新逻辑（下载在锁外，落盘/重载在锁内）。
+func RefreshSubByID(id string) error {
+	_, err := handleSubRefresh(id)
+	return err
+}
+
+func handleSubRefresh(id string) (map[string]any, error) {
+	cfgSnap, err := config.Load()
+	if err != nil {
+		return nil, err
+	}
+	var targetURL string
+	found := false
+	for _, s := range cfgSnap.Subs {
+		if s.ID == id {
+			targetURL = s.URL
+			found = true
+			break
+		}
+	}
+	if !found {
+		return nil, errors.New("订阅不存在")
+	}
+	if targetURL == "" {
+		return nil, errors.New("该订阅没有远程链接，无法在线更新")
+	}
+
+	running, _ := mihomo.IsRunning()
+	proxyPort := 0
+	if running {
+		proxyPort = config.MixedPort
+	}
+	fetched, err := sub.FetchURL(targetURL, proxyPort)
+	if err != nil {
+		return nil, err
+	}
+	parsed, err := sub.ParseContent(fetched.Content)
+	if err != nil {
+		return nil, err
+	}
+
+	res, err := withLockedConfig(func(cfg *config.Config) (any, error) {
+		idx := -1
+		for i, s := range cfg.Subs {
+			if s.ID == id {
+				idx = i
+				break
+			}
+		}
+		if idx < 0 {
+			return nil, errors.New("订阅已被删除")
+		}
+		target := cfg.Subs[idx]
+		dstPath := cfg.ResolveSubPath(target.ID)
+		if err := sub.SaveNormalizedProxies(dstPath, parsed.Proxies); err != nil {
+			return nil, err
+		}
+		target.Format = parsed.Format
+		target.Count = len(parsed.Proxies)
+		target.UpdatedAt = time.Now().Format(time.RFC3339)
+		if fetched.UserInfo != "" {
+			target.UserInfo = fetched.UserInfo
+		}
+		cfg.Subs[idx] = target
+		if err := config.Save(cfg); err != nil {
+			return nil, err
+		}
+		if cfg.Enabled && cfg.ActiveSubID == target.ID {
+			_ = ApplyRuntime(cfg)
+		}
+		return map[string]any{
+			"sub":      target,
+			"route":    fetched.Route,
+			"warnings": parsed.Warnings,
+		}, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return res.(map[string]any), nil
+}
+
+// --- Async Jobs ---
+
+func jobPath(id string) string {
+	safe := filepath.Base(id)
+	return filepath.Join(config.JobsDir(), safe+".json")
+}
+
+func cleanupStaleJobs() {
+	entries, err := os.ReadDir(config.JobsDir())
+	if err != nil {
+		return
+	}
+	cutoff := time.Now().Add(-30 * time.Minute)
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
+			continue
+		}
+		if info, err := e.Info(); err == nil && info.ModTime().Before(cutoff) {
+			_ = os.Remove(filepath.Join(config.JobsDir(), e.Name()))
+		}
+	}
+}
+
+func writeJob(rec *JobRecord) error {
+	_ = config.EnsureDirs()
+	b, err := json.Marshal(rec)
+	if err != nil {
+		return err
+	}
+	p := jobPath(rec.ID)
+	tmp := p + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, p)
+}
+
+func ReadJobStatus(id string) (*JobRecord, error) {
+	if strings.ContainsAny(id, `/\..`) {
+		return nil, errors.New("任务 ID 无效")
+	}
+	b, err := os.ReadFile(jobPath(id))
+	if err != nil {
+		return nil, errors.New("任务不存在")
+	}
+	var rec JobRecord
+	if err := json.Unmarshal(b, &rec); err != nil {
+		return nil, err
+	}
+	return &rec, nil
+}
+
+func StartAsyncJob(rawPayload []byte) (map[string]any, error) {
+	cleanupStaleJobs()
+	var meta struct {
+		Kind string `json:"kind"`
+	}
+	if err := json.Unmarshal(rawPayload, &meta); err != nil || meta.Kind == "" {
+		return nil, errors.New("缺少任务类型")
+	}
+	id := "job_" + config.RandomHex(6)
+	rec := &JobRecord{
+		ID:      id,
+		Kind:    meta.Kind,
+		Payload: append([]byte(nil), rawPayload...),
+		State:   "running",
+	}
+	if err := writeJob(rec); err != nil {
+		return nil, err
+	}
+
+	exe, err := os.Executable()
+	if err == nil {
+		cmd := exec.Command(exe, "_job", id)
+		if startErr := cmd.Start(); startErr == nil {
+			_ = cmd.Process.Release()
+			return map[string]any{"id": id}, nil
+		}
+	}
+	go RunJobByID(id)
+	return map[string]any{"id": id}, nil
+}
+
+func RunJobByID(id string) {
+	rec, err := ReadJobStatus(id)
+	if err != nil {
+		return
+	}
+	action := rec.Kind
+	switch action {
+	case "probe":
+		action = "sub_probe"
+	case "import":
+		action = "sub_import"
+	}
+
+	if action == "node_test_all" {
+		cfg, err := config.Load()
+		if err != nil {
+			rec.State = "error"
+			rec.Error = err.Error()
+			_ = writeJob(rec)
+			return
+		}
+		res, err := mihomo.TestAllNodes(cfg.ControllerSecret, func(prog *mihomo.NodeListResult) {
+			rec.State = "running"
+			rec.Result = prog
+			_ = writeJob(rec)
+		})
+		if err != nil {
+			rec.State = "error"
+			rec.Error = err.Error()
+		} else {
+			rec.State = "done"
+			rec.Result = res
+		}
+		_ = writeJob(rec)
+		return
+	}
+
+	res, err := Dispatch(action, rec.Payload)
+	if err != nil {
+		rec.State = "error"
+		rec.Error = err.Error()
+	} else {
+		rec.State = "done"
+		rec.Result = res
+	}
+	_ = writeJob(rec)
+}

@@ -1,0 +1,206 @@
+import os
+import shutil
+import subprocess
+import sys
+import zipfile
+
+REPO_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ASSETS_DIR = os.environ.get("ASHFLOW_ASSETS", os.path.join(REPO_DIR, "assets"))
+DIST_DIR = os.path.join(REPO_DIR, "dist")
+STAGE_DIR = os.path.join(DIST_DIR, "stage")
+VERSION = "v2.1.0"
+VERSION_CODE = 20100
+OUT_ZIP = os.environ.get(
+    "ASHFLOW_OUT", os.path.join(REPO_DIR, "dist", f"AshFlow-{VERSION}-AshJuly.zip")
+)
+
+
+def write_lf(rel_path: str, content: str) -> None:
+    p = os.path.join(STAGE_DIR, rel_path)
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    with open(p, "wb") as f:
+        f.write(content.replace("\r\n", "\n").encode("utf-8"))
+
+
+def build_go_arm64(out_bin: str) -> None:
+    env = os.environ.copy()
+    env["PATH"] = env.get("PATH", "")
+    env["GOOS"] = "linux"
+    env["GOARCH"] = "arm64"
+    env["CGO_ENABLED"] = "0"
+    os.makedirs(os.path.dirname(out_bin), exist_ok=True)
+    go_exe = shutil.which("go") or "go"
+    cmd = [
+        go_exe,
+        "build",
+        "-trimpath",
+        "-ldflags=-s -w",
+        "-o",
+        out_bin,
+        "./cmd/ashflow",
+    ]
+    print("Running:", " ".join(cmd))
+    subprocess.run(cmd, cwd=REPO_DIR, env=env, check=True)
+
+
+def main() -> None:
+    if os.path.exists(STAGE_DIR):
+        shutil.rmtree(STAGE_DIR)
+    os.makedirs(STAGE_DIR, exist_ok=True)
+
+    # 1. Cross-compile ashflow (linux/arm64)
+    build_go_arm64(os.path.join(STAGE_DIR, "bin", "ashflow"))
+
+    # 2. Copy static runtime assets (mihomo, cacert, license, WebUI)
+    for rel in ["bin/mihomo", "etc/cacert.pem", "LICENSE-mihomo", "THIRD_PARTY.md"]:
+        src = os.path.join(ASSETS_DIR, rel)
+        dst = os.path.join(STAGE_DIR, rel)
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        shutil.copy2(src, dst)
+
+    os.makedirs(os.path.join(STAGE_DIR, "webroot"), exist_ok=True)
+    shutil.copy2(
+        os.path.join(REPO_DIR, "cmd", "ashflow", "webroot", "index.html"),
+        os.path.join(STAGE_DIR, "webroot", "index.html"),
+    )
+    shutil.copy2(
+        os.path.join(REPO_DIR, "README.md"),
+        os.path.join(STAGE_DIR, "README.md"),
+    )
+
+    # 3. Generate module metadata & scripts (pure LF)
+    write_lf(
+        "module.prop",
+        """id=ashflow
+name=AshFlow 按应用代理
+version=v2.1.0
+versionCode=20100
+author=AshJuly
+description=按应用与网站域名分流的透明代理：mihomo + TPROXY，支持订阅导入、域名自动分流，不占用系统 VPN 通道。
+""",
+    )
+
+    write_lf(
+        "service.sh",
+        """#!/system/bin/sh
+MODDIR=${0%/*}
+DATA_DIR=/data/adb/ashflow
+BIN="$MODDIR/bin/ashflow"
+
+mkdir -p "$DATA_DIR/runtime" 2>/dev/null
+chmod 0700 "$DATA_DIR" "$DATA_DIR/runtime" 2>/dev/null
+[ -f "$BIN" ] && chmod 0755 "$BIN" 2>/dev/null
+[ -f "$MODDIR/bin/mihomo" ] && chmod 0755 "$MODDIR/bin/mihomo" 2>/dev/null
+
+if [ ! -x "$BIN" ]; then
+  echo "[service] missing binary: $BIN" >>"$DATA_DIR/runtime/boot.log" 2>/dev/null
+  exit 1
+fi
+
+export GOGC=25
+export GOMEMLIMIT=12MiB
+
+if command -v setsid >/dev/null 2>&1; then
+  setsid "$BIN" service >>"$DATA_DIR/runtime/boot.log" 2>&1 </dev/null &
+else
+  "$BIN" service >>"$DATA_DIR/runtime/boot.log" 2>&1 </dev/null &
+fi
+""",
+    )
+
+    write_lf(
+        "customize.sh",
+        """#!/system/bin/sh
+SKIPUNZIP=0
+
+ui_print "****************************************"
+ui_print "  AshFlow 按应用代理 v2.1.0"
+ui_print "  作者：AshJuly"
+ui_print "  Go 守护进程 + mihomo 内核"
+ui_print "****************************************"
+
+MACHINE="$(uname -m 2>/dev/null)"
+case "$MACHINE" in
+  aarch64|arm64) ;;
+  *) abort "当前架构为 $MACHINE，AshFlow 仅支持 arm64 设备" ;;
+esac
+
+for f in bin/mihomo bin/ashflow service.sh uninstall.sh; do
+  if [ -f "$MODPATH/$f" ]; then
+    set_perm "$MODPATH/$f" 0 0 0755 2>/dev/null || chmod 0755 "$MODPATH/$f" 2>/dev/null || true
+  fi
+done
+
+mkdir -p /data/adb/ashflow/runtime /data/adb/ashflow/subs
+chmod 0700 /data/adb/ashflow /data/adb/ashflow/runtime /data/adb/ashflow/subs
+
+if [ -f "$MODPATH/bin/ashflow" ]; then
+  chmod 0755 "$MODPATH/bin/ashflow" 2>/dev/null || true
+  "$MODPATH/bin/ashflow" init >/dev/null 2>&1 || ui_print "! 配置将在首次开机时初始化"
+fi
+
+if [ -d "/data/adb/modules/ksu_proxy" ] && [ ! -f "/data/adb/modules/ksu_proxy/disable" ]; then
+  ui_print "! 检测到旧版 ksu_proxy 模块，建议停用或卸载旧模块后重启，可通过备份一键导入旧配置"
+fi
+
+ui_print "- 已安装 AshFlow 与 mihomo v1.19.34"
+ui_print "- 刷入完成后请重启设备以激活服务"
+ui_print "- 重启后可在 KernelSU 管理器打开 WebUI 或访问 http://127.0.0.1:8077"
+ui_print "****************************************"
+""",
+    )
+
+    write_lf(
+        "uninstall.sh",
+        """#!/system/bin/sh
+MODDIR=${0%/*}
+DATA_DIR=/data/adb/ashflow
+BIN="$MODDIR/bin/ashflow"
+
+[ -f "$BIN" ] && chmod 0755 "$BIN" 2>/dev/null || true
+[ -x "$BIN" ] && "$BIN" uninstall >/dev/null 2>&1 || true
+rm -rf "$DATA_DIR"
+""",
+    )
+
+    exec_files = {
+        "bin/mihomo",
+        "bin/ashflow",
+        "service.sh",
+        "uninstall.sh",
+        "customize.sh",
+    }
+
+    with zipfile.ZipFile(
+        OUT_ZIP, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9
+    ) as zf:
+        for root, dirs, files in os.walk(STAGE_DIR):
+            dirs.sort()
+            files.sort()
+            for fn in files:
+                full = os.path.join(root, fn)
+                rel = os.path.relpath(full, STAGE_DIR).replace("\\", "/")
+                zi = zipfile.ZipInfo(rel)
+                zi.create_system = 3
+                zi.compress_type = zipfile.ZIP_DEFLATED
+                mode = 0o100755 if rel in exec_files else 0o100644
+                zi.external_attr = mode << 16
+                with open(full, "rb") as f:
+                    zf.writestr(zi, f.read(), compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
+
+    print("Built:", OUT_ZIP, "size:", os.path.getsize(OUT_ZIP))
+    with zipfile.ZipFile(OUT_ZIP, "r") as zf:
+        bad = zf.testzip()
+        print("testzip:", bad)
+        if bad is not None:
+            sys.exit(1)
+        for info in zf.infolist():
+            perm = oct((info.external_attr >> 16) & 0o777)
+            has_crlf = False
+            if info.filename.endswith((".sh", ".prop")):
+                has_crlf = b"\r\n" in zf.read(info.filename)
+            print(f"{info.filename:28s} {info.file_size:10d} perm={perm} crlf={has_crlf}")
+
+
+if __name__ == "__main__":
+    main()
