@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"ashflow/internal/config"
-	"ashflow/internal/mihomo"
+	"flowgate/internal/config"
+	"flowgate/internal/mihomo"
 )
 
 func TestDispatchCoreFlowAndColdBootSafety(t *testing.T) {

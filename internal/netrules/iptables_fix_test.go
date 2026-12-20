@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"ashflow/internal/config"
+	"flowgate/internal/config"
 )
 
 func TestParseLegacyPref150OnlyOwnRules(t *testing.T) {

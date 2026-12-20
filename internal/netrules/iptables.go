@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"ashflow/internal/apps"
-	"ashflow/internal/config"
+	"flowgate/internal/apps"
+	"flowgate/internal/config"
 )
 
 const (

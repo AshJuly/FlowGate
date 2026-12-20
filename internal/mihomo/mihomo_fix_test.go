@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"ashflow/internal/apps"
-	"ashflow/internal/config"
+	"flowgate/internal/apps"
+	"flowgate/internal/config"
 )
 
 func TestGenerateConfigRefusesDirectOnly(t *testing.T) {

@@ -19,7 +19,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"ashflow/internal/config"
+	"flowgate/internal/config"
 )
 
 type ParseResult struct {

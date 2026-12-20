@@ -13,12 +13,12 @@ import (
 	"syscall"
 	"time"
 
-	"ashflow/internal/apps"
-	"ashflow/internal/config"
-	"ashflow/internal/diag"
-	"ashflow/internal/mihomo"
-	"ashflow/internal/netrules"
-	"ashflow/internal/sub"
+	"flowgate/internal/apps"
+	"flowgate/internal/config"
+	"flowgate/internal/diag"
+	"flowgate/internal/mihomo"
+	"flowgate/internal/netrules"
+	"flowgate/internal/sub"
 )
 
 type Envelope struct {

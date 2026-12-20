@@ -9,11 +9,11 @@ import (
 	"strings"
 	"time"
 
-	"ashflow/internal/apps"
-	"ashflow/internal/config"
-	"ashflow/internal/mihomo"
-	"ashflow/internal/netrules"
-	"ashflow/internal/sub"
+	"flowgate/internal/apps"
+	"flowgate/internal/config"
+	"flowgate/internal/mihomo"
+	"flowgate/internal/netrules"
+	"flowgate/internal/sub"
 )
 
 type FeedbackRequest struct {

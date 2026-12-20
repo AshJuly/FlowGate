@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"ashflow/internal/config"
+	"flowgate/internal/config"
 )
 
 func TestReadLogTailAndTruncate(t *testing.T) {

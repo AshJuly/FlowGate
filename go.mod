@@ -1,4 +1,4 @@
-module ashflow
+module flowgate
 
 go 1.22
 

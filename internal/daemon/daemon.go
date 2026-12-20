@@ -16,11 +16,11 @@ import (
 	"syscall"
 	"time"
 
-	"ashflow/internal/api"
-	"ashflow/internal/apps"
-	"ashflow/internal/config"
-	"ashflow/internal/mihomo"
-	"ashflow/internal/netrules"
+	"flowgate/internal/api"
+	"flowgate/internal/apps"
+	"flowgate/internal/config"
+	"flowgate/internal/mihomo"
+	"flowgate/internal/netrules"
 )
 
 func Run(indexHTML []byte) error {

@@ -22,9 +22,9 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"ashflow/internal/apps"
-	"ashflow/internal/config"
-	"ashflow/internal/sub"
+	"flowgate/internal/apps"
+	"flowgate/internal/config"
+	"flowgate/internal/sub"
 )
 
 const (

@@ -37,7 +37,7 @@ def build_go_arm64(out_bin: str) -> None:
         "-ldflags=-s -w",
         "-o",
         out_bin,
-        "./cmd/ashflow",
+        "./cmd/flowgate",
     ]
     print("Running:", " ".join(cmd))
     subprocess.run(cmd, cwd=REPO_DIR, env=env, check=True)
@@ -48,8 +48,8 @@ def main() -> None:
         shutil.rmtree(STAGE_DIR)
     os.makedirs(STAGE_DIR, exist_ok=True)
 
-    # 1. Cross-compile ashflow (linux/arm64)
-    build_go_arm64(os.path.join(STAGE_DIR, "bin", "ashflow"))
+    # 1. Cross-compile flowgate (linux/arm64)
+    build_go_arm64(os.path.join(STAGE_DIR, "bin", "flowgate"))
 
     # 2. Copy static runtime assets (mihomo, cacert, license, WebUI)
     for rel in ["bin/mihomo", "etc/cacert.pem", "LICENSE-mihomo", "THIRD_PARTY.md"]:
@@ -60,7 +60,7 @@ def main() -> None:
 
     os.makedirs(os.path.join(STAGE_DIR, "webroot"), exist_ok=True)
     shutil.copy2(
-        os.path.join(REPO_DIR, "cmd", "ashflow", "webroot", "index.html"),
+        os.path.join(REPO_DIR, "cmd", "flowgate", "webroot", "index.html"),
         os.path.join(STAGE_DIR, "webroot", "index.html"),
     )
     shutil.copy2(
@@ -85,7 +85,7 @@ description=按应用与网站域名分流的透明代理：mihomo + TPROXY，�
         """#!/system/bin/sh
 MODDIR=${0%/*}
 DATA_DIR=/data/adb/ashflow
-BIN="$MODDIR/bin/ashflow"
+BIN="$MODDIR/bin/flowgate"
 
 mkdir -p "$DATA_DIR/runtime" 2>/dev/null
 chmod 0700 "$DATA_DIR" "$DATA_DIR/runtime" 2>/dev/null
@@ -125,7 +125,7 @@ case "$MACHINE" in
   *) abort "当前架构为 $MACHINE，FlowGate 仅支持 arm64 设备" ;;
 esac
 
-for f in bin/mihomo bin/ashflow service.sh uninstall.sh action.sh; do
+for f in bin/mihomo bin/flowgate service.sh uninstall.sh action.sh; do
   if [ -f "$MODPATH/$f" ]; then
     set_perm "$MODPATH/$f" 0 0 0755 2>/dev/null || chmod 0755 "$MODPATH/$f" 2>/dev/null || true
   fi
@@ -134,9 +134,9 @@ done
 mkdir -p /data/adb/ashflow/runtime /data/adb/ashflow/subs
 chmod 0700 /data/adb/ashflow /data/adb/ashflow/runtime /data/adb/ashflow/subs
 
-if [ -f "$MODPATH/bin/ashflow" ]; then
-  chmod 0755 "$MODPATH/bin/ashflow" 2>/dev/null || true
-  "$MODPATH/bin/ashflow" init >/dev/null 2>&1 || ui_print "! 配置将在首次开机时初始化"
+if [ -f "$MODPATH/bin/flowgate" ]; then
+  chmod 0755 "$MODPATH/bin/flowgate" 2>/dev/null || true
+  "$MODPATH/bin/flowgate" init >/dev/null 2>&1 || ui_print "! 配置将在首次开机时初始化"
 fi
 
 if [ -d "/data/adb/modules/ksu_proxy" ] && [ ! -f "/data/adb/modules/ksu_proxy/disable" ]; then
@@ -151,9 +151,9 @@ if [ -f /data/adb/ashflow/runtime/daemon.pid ] && kill -0 "$(cat /data/adb/ashfl
   export GOGC=25
   export GOMEMLIMIT=12MiB
   if command -v setsid >/dev/null 2>&1; then
-    setsid "$MODPATH/bin/ashflow" service >>/data/adb/ashflow/runtime/boot.log 2>&1 </dev/null &
+    setsid "$MODPATH/bin/flowgate" service >>/data/adb/ashflow/runtime/boot.log 2>&1 </dev/null &
   else
-    "$MODPATH/bin/ashflow" service >>/data/adb/ashflow/runtime/boot.log 2>&1 </dev/null &
+    "$MODPATH/bin/flowgate" service >>/data/adb/ashflow/runtime/boot.log 2>&1 </dev/null &
   fi
   ui_print "- 热切换完成，WebUI 界面更新需重启或软重启后生效"
 fi
@@ -170,7 +170,7 @@ ui_print "****************************************"
         """#!/system/bin/sh
 MODDIR=${0%/*}
 DATA_DIR=/data/adb/ashflow
-BIN="$MODDIR/bin/ashflow"
+BIN="$MODDIR/bin/flowgate"
 echo "重启 FlowGate 服务..."
 if [ -f "$DATA_DIR/runtime/daemon.pid" ]; then
   kill "$(cat "$DATA_DIR/runtime/daemon.pid")" 2>/dev/null
@@ -193,7 +193,7 @@ echo "已重启，可打开 WebUI 查看状态"
         """#!/system/bin/sh
 MODDIR=${0%/*}
 DATA_DIR=/data/adb/ashflow
-BIN="$MODDIR/bin/ashflow"
+BIN="$MODDIR/bin/flowgate"
 
 [ -f "$BIN" ] && chmod 0755 "$BIN" 2>/dev/null || true
 [ -x "$BIN" ] && "$BIN" uninstall >/dev/null 2>&1 || true
@@ -203,7 +203,7 @@ rm -rf "$DATA_DIR"
 
     exec_files = {
         "bin/mihomo",
-        "bin/ashflow",
+        "bin/flowgate",
         "service.sh",
         "uninstall.sh",
         "action.sh",

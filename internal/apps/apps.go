@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"ashflow/internal/config"
+	"flowgate/internal/config"
 )
 
 type AppInfo struct {
