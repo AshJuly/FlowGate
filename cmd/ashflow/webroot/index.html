@@ -702,6 +702,12 @@ nav.tabs{left:0;right:0;bottom:0;border-radius:0;border:0;border-top:1px solid c
 nav.tabs button .nav-pill{background:transparent!important;width:auto;height:26px}
 nav.tabs button.active{color:var(--primary)}
 .app-row.selected{background:color-mix(in srgb,var(--primary-container) 40%,transparent)}
+
+.hero-node select{color:var(--on-surface)}
+.hero-node label{color:var(--on-surface-variant)}
+.hero-node .btn.ghost{color:var(--primary)}
+.search input{appearance:auto;-webkit-appearance:none;font-size:16px;-webkit-user-select:text;user-select:text}
+input,textarea,select{-webkit-user-select:text;user-select:text}
 </style>
 </head>
 <body>
@@ -4201,6 +4207,7 @@ nav.tabs button.active{color:var(--primary)}
       $("tab-" + t).hidden = t !== name;
     });
     if (name === "apps") {
+      state.appSearchRefocused = false;
       if (state.apps) renderApps();
       setTimeout(function(){ if (state.tab === "apps") loadApps(!!state.apps); }, state.apps ? 0 : 400);
       renderDomains();
@@ -4359,6 +4366,13 @@ nav.tabs button.active{color:var(--primary)}
     });
 
     var appSearchComposing = false;
+    var state.appSearchRefocused = false;
+    $("appSearch").addEventListener("focus", function(){
+      if (appSearchRefocused) return;
+      appSearchRefocused = true;
+      var el = this;
+      setTimeout(function(){ el.blur(); setTimeout(function(){ el.focus(); }, 60); }, 30);
+    });
     $("appSearch").addEventListener("compositionstart", function(){ appSearchComposing = true; });
     $("appSearch").addEventListener("compositionend", function(){
       appSearchComposing = false;
