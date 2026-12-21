@@ -17,7 +17,7 @@ const (
 
 	DefaultModuleID   = "ashflow"
 	DefaultModuleName = "FlowGate 分流代理"
-	DefaultVersion    = "2.0.4"
+	DefaultVersion    = "2.3.0"
 	DefaultAuthor     = "AshJuly"
 
 	MixedPort      = 17890
@@ -69,9 +69,11 @@ type SubMeta struct {
 	SourceFile string `json:"source_file,omitempty"`
 	Format     string `json:"format"`
 	Count      int    `json:"count"`
-	UpdatedAt  string `json:"updated_at"`
-	UserInfo   string `json:"user_info,omitempty"`
-	Active     bool   `json:"active,omitempty"`
+	UpdatedAt   string `json:"updated_at"`
+	UserInfo    string `json:"user_info,omitempty"`
+	LastError   string `json:"last_error,omitempty"`
+	LastErrorAt string `json:"last_error_at,omitempty"`
+	Active      bool   `json:"active,omitempty"`
 }
 
 type Config struct {

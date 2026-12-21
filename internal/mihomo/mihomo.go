@@ -677,6 +677,22 @@ func MemoryMB(pid int) float64 {
 	return 0
 }
 
+func UptimeSeconds() int64 {
+	b, err := os.ReadFile(CoreStartTimePath())
+	if err != nil {
+		return 0
+	}
+	ts, err := strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64)
+	if err != nil || ts <= 0 {
+		return 0
+	}
+	sec := time.Now().Unix() - ts
+	if sec < 0 {
+		return 0
+	}
+	return sec
+}
+
 func Uptime() string {
 	b, err := os.ReadFile(CoreStartTimePath())
 	if err != nil {
@@ -797,6 +813,40 @@ func SelectProxy(secret, group, node string) error {
 // FlushAllConnections closes active upstream connections when Wi-Fi <-> Cellular switches.
 func FlushAllConnections(secret string) {
 	_, _, _ = ctrlRequest(secret, http.MethodDelete, "/connections", nil, 2*time.Second)
+}
+
+type TrafficStats struct {
+	Connections   int   `json:"connections"`
+	UploadTotal   int64 `json:"upload_total"`
+	DownloadTotal int64 `json:"download_total"`
+}
+
+func parseConnectionsSummary(data []byte) (*TrafficStats, error) {
+	var raw struct {
+		UploadTotal   int64             `json:"uploadTotal"`
+		DownloadTotal int64             `json:"downloadTotal"`
+		Connections   []json.RawMessage `json:"connections"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return nil, err
+	}
+	return &TrafficStats{
+		Connections:   len(raw.Connections),
+		UploadTotal:   raw.UploadTotal,
+		DownloadTotal: raw.DownloadTotal,
+	}, nil
+}
+
+func GetTrafficStats(secret string) *TrafficStats {
+	data, code, err := ctrlRequest(secret, http.MethodGet, "/connections", nil, 2*time.Second)
+	if err != nil || code != 200 {
+		return nil
+	}
+	ts, err := parseConnectionsSummary(data)
+	if err != nil {
+		return nil
+	}
+	return ts
 }
 
 func TestDelay(secret, node string, timeoutMs int) (int, error) {
@@ -932,6 +982,11 @@ func TestAllNodes(secret string, onProgress func(*NodeListResult)) (*NodeListRes
 	list.TestDone = 0
 	for i := range list.Nodes {
 		list.Nodes[i].Pending = true
+	}
+	if onProgress != nil {
+		snap := *list
+		snap.Nodes = append([]NodeItem(nil), list.Nodes...)
+		onProgress(&snap)
 	}
 
 	var mu sync.Mutex

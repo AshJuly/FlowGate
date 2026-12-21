@@ -8,8 +8,8 @@ REPO_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ASSETS_DIR = os.environ.get("ASHFLOW_ASSETS", os.path.join(REPO_DIR, "assets"))
 DIST_DIR = os.path.join(REPO_DIR, "dist")
 STAGE_DIR = os.path.join(DIST_DIR, "stage")
-VERSION = "v2.2.3"
-VERSION_CODE = 20203
+VERSION = "v2.3.0"
+VERSION_CODE = 20300
 OUT_ZIP = os.environ.get(
     "ASHFLOW_OUT", os.path.join(REPO_DIR, "dist", f"FlowGate-{VERSION}-AshJuly.zip")
 )
@@ -73,8 +73,8 @@ def main() -> None:
         "module.prop",
         """id=ashflow
 name=FlowGate 分流代理
-version=v2.2.3
-versionCode=20203
+version=v2.3.0
+versionCode=20300
 author=AshJuly
 description=按应用与网站域名分流的透明代理：mihomo + TPROXY，支持订阅导入、域名自动分流，不占用系统 VPN 通道。
 """,
@@ -114,7 +114,7 @@ fi
 SKIPUNZIP=0
 
 ui_print "****************************************"
-ui_print "  FlowGate 分流代理 v2.2.3"
+ui_print "  FlowGate 分流代理 v2.3.0"
 ui_print "  作者：AshJuly"
 ui_print "  Go 守护进程 + mihomo 内核"
 ui_print "****************************************"

@@ -55,6 +55,10 @@ type StatusResponse struct {
 	CorePID            int               `json:"core_pid"`
 	CoreMemoryMB       float64           `json:"core_memory_mb"`
 	CoreUptime         string            `json:"core_uptime"`
+	CoreUptimeSec      int64             `json:"core_uptime_sec"`
+	Connections        int               `json:"connections"`
+	UploadTotal        int64             `json:"upload_total"`
+	DownloadTotal      int64             `json:"download_total"`
 	DaemonRunning      bool              `json:"daemon_running"`
 	RulesApplied       bool              `json:"rules_applied"`
 	SelectedPackages   []string          `json:"selected_packages"`
@@ -180,7 +184,16 @@ func BuildStatus(cfg *config.Config) *StatusResponse {
 
 	var nodeNow string
 	var proxyNodes []string
+	var coreUptimeSec int64
+	var conns int
+	var upTotal, downTotal int64
 	if coreRunning {
+		coreUptimeSec = mihomo.UptimeSeconds()
+		if ts := mihomo.GetTrafficStats(cfg.ControllerSecret); ts != nil {
+			conns = ts.Connections
+			upTotal = ts.UploadTotal
+			downTotal = ts.DownloadTotal
+		}
 		if nl := mihomo.GetNodeList(cfg.ControllerSecret); nl != nil {
 			nodeNow = nl.Now
 			if len(nl.Nodes) > 0 {
@@ -223,6 +236,10 @@ func BuildStatus(cfg *config.Config) *StatusResponse {
 		CorePID:            corePID,
 		CoreMemoryMB:       mihomo.MemoryMB(corePID),
 		CoreUptime:         mihomo.Uptime(),
+		CoreUptimeSec:      coreUptimeSec,
+		Connections:        conns,
+		UploadTotal:        upTotal,
+		DownloadTotal:      downTotal,
 		DaemonRunning:      daemonRunning,
 		RulesApplied:       rulesApplied,
 		SelectedPackages:   cfg.SelectedPackages,
@@ -336,6 +353,39 @@ func Dispatch(action string, rawPayload []byte) (any, error) {
 			return nil, err
 		}
 		return BuildStatus(cfg), nil
+
+	case "traffic":
+		cfg, err := config.Load()
+		if err != nil {
+			return nil, err
+		}
+		coreRunning, corePID := mihomo.IsRunning()
+		var memMB float64
+		var uptime string
+		var uptimeSec int64
+		var conns int
+		var upTotal, downTotal int64
+		if coreRunning {
+			memMB = mihomo.MemoryMB(corePID)
+			uptime = mihomo.Uptime()
+			uptimeSec = mihomo.UptimeSeconds()
+			if ts := mihomo.GetTrafficStats(cfg.ControllerSecret); ts != nil {
+				conns = ts.Connections
+				upTotal = ts.UploadTotal
+				downTotal = ts.DownloadTotal
+			}
+		}
+		return map[string]any{
+			"core_running":    coreRunning,
+			"core_pid":        corePID,
+			"core_memory_mb":  memMB,
+			"core_uptime":     uptime,
+			"core_uptime_sec": uptimeSec,
+			"connections":     conns,
+			"upload_total":    upTotal,
+			"download_total":  downTotal,
+			"ts_ms":           time.Now().UnixMilli(),
+		}, nil
 
 	case "enable":
 		return withLockedConfig(func(cfg *config.Config) (any, error) {
@@ -852,7 +902,11 @@ func handleSubImport(rawURL, filePath, content, name string) (map[string]any, er
 			userInfo = fetched.UserInfo
 			storedURL = sub.ResolveDeepLink(rawURL)
 			if name == "" {
-				name = "机场订阅 " + time.Now().Format("01-02 15:04")
+				if fetched.SuggestedName != "" {
+					name = fetched.SuggestedName
+				} else {
+					name = "机场订阅 " + time.Now().Format("01-02 15:04")
+				}
 			}
 		}
 	default:
@@ -887,15 +941,26 @@ func handleSubImport(rawURL, filePath, content, name string) (map[string]any, er
 		if err := config.Save(cfg); err != nil {
 			return nil, err
 		}
+		var applyErrMsg string
 		if cfg.Enabled {
-			_ = ApplyRuntime(cfg)
+			if applyErr := ApplyRuntime(cfg); applyErr != nil {
+				applyErrMsg = applyErr.Error()
+				meta.LastError = "内核重载失败: " + applyErrMsg
+				meta.LastErrorAt = time.Now().Format(time.RFC3339)
+				cfg.Subs[len(cfg.Subs)-1] = meta
+				_ = config.Save(cfg)
+			}
 		}
-		return map[string]any{
+		out := map[string]any{
 			"sub":       meta,
 			"route":     route,
 			"final_url": finalURL,
 			"warnings":  parsed.Warnings,
-		}, nil
+		}
+		if applyErrMsg != "" {
+			out["apply_error"] = applyErrMsg
+		}
+		return out, nil
 	})
 	if err != nil {
 		return nil, err
@@ -907,6 +972,22 @@ func handleSubImport(rawURL, filePath, content, name string) (map[string]any, er
 func RefreshSubByID(id string) error {
 	_, err := handleSubRefresh(id)
 	return err
+}
+
+func recordSubError(id string, subErr error) {
+	if id == "" || subErr == nil {
+		return
+	}
+	_, _ = withLockedConfig(func(cfg *config.Config) (any, error) {
+		for i, s := range cfg.Subs {
+			if s.ID == id {
+				cfg.Subs[i].LastError = subErr.Error()
+				cfg.Subs[i].LastErrorAt = time.Now().Format(time.RFC3339)
+				return nil, config.Save(cfg)
+			}
+		}
+		return nil, nil
+	})
 }
 
 func handleSubRefresh(id string) (map[string]any, error) {
@@ -937,10 +1018,12 @@ func handleSubRefresh(id string) (map[string]any, error) {
 	}
 	fetched, err := sub.FetchURL(targetURL, proxyPort)
 	if err != nil {
+		recordSubError(id, err)
 		return nil, err
 	}
 	parsed, err := sub.ParseContent(fetched.Content)
 	if err != nil {
+		recordSubError(id, err)
 		return nil, err
 	}
 
@@ -958,11 +1041,17 @@ func handleSubRefresh(id string) (map[string]any, error) {
 		target := cfg.Subs[idx]
 		dstPath := cfg.ResolveSubPath(target.ID)
 		if err := sub.SaveNormalizedProxies(dstPath, parsed.Proxies); err != nil {
+			target.LastError = err.Error()
+			target.LastErrorAt = time.Now().Format(time.RFC3339)
+			cfg.Subs[idx] = target
+			_ = config.Save(cfg)
 			return nil, err
 		}
 		target.Format = parsed.Format
 		target.Count = len(parsed.Proxies)
 		target.UpdatedAt = time.Now().Format(time.RFC3339)
+		target.LastError = ""
+		target.LastErrorAt = ""
 		if fetched.UserInfo != "" {
 			target.UserInfo = fetched.UserInfo
 		}
@@ -971,7 +1060,13 @@ func handleSubRefresh(id string) (map[string]any, error) {
 			return nil, err
 		}
 		if cfg.Enabled && cfg.ActiveSubID == target.ID {
-			_ = ApplyRuntime(cfg)
+			if err := ApplyRuntime(cfg); err != nil {
+				target.LastError = "节点已更新，但内核重载失败: " + err.Error()
+				target.LastErrorAt = time.Now().Format(time.RFC3339)
+				cfg.Subs[idx] = target
+				_ = config.Save(cfg)
+				return nil, errors.New(target.LastError)
+			}
 		}
 		return map[string]any{
 			"sub":      target,
@@ -1021,6 +1116,7 @@ func handleSubUpdate(id, name, rawURL string) (map[string]any, error) {
 		}
 		fetched, err := sub.FetchURL(rawURL, proxyPort)
 		if err != nil {
+			recordSubError(id, err)
 			return nil, err
 		}
 		raw = fetched.Content
@@ -1030,6 +1126,7 @@ func handleSubUpdate(id, name, rawURL string) (map[string]any, error) {
 	}
 	parsed, err := sub.ParseContent(raw)
 	if err != nil {
+		recordSubError(id, err)
 		return nil, err
 	}
 	res, err := withLockedConfig(func(cfg *config.Config) (any, error) {
@@ -1045,6 +1142,10 @@ func handleSubUpdate(id, name, rawURL string) (map[string]any, error) {
 		}
 		target := cfg.Subs[idx]
 		if err := sub.SaveNormalizedProxies(cfg.ResolveSubPath(target.ID), parsed.Proxies); err != nil {
+			target.LastError = err.Error()
+			target.LastErrorAt = time.Now().Format(time.RFC3339)
+			cfg.Subs[idx] = target
+			_ = config.Save(cfg)
 			return nil, err
 		}
 		if name != "" {
@@ -1055,6 +1156,8 @@ func handleSubUpdate(id, name, rawURL string) (map[string]any, error) {
 		target.Format = parsed.Format
 		target.Count = len(parsed.Proxies)
 		target.UpdatedAt = time.Now().Format(time.RFC3339)
+		target.LastError = ""
+		target.LastErrorAt = ""
 		if userInfo != "" {
 			target.UserInfo = userInfo
 		}
@@ -1064,7 +1167,11 @@ func handleSubUpdate(id, name, rawURL string) (map[string]any, error) {
 		}
 		if cfg.Enabled && cfg.ActiveSubID == target.ID {
 			if err := ApplyRuntime(cfg); err != nil {
-				return nil, err
+				target.LastError = "节点已更新，但内核重载失败: " + err.Error()
+				target.LastErrorAt = time.Now().Format(time.RFC3339)
+				cfg.Subs[idx] = target
+				_ = config.Save(cfg)
+				return nil, errors.New(target.LastError)
 			}
 		}
 		return map[string]any{"sub": target, "route": route, "warnings": parsed.Warnings}, nil

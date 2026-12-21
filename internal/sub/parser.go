@@ -29,12 +29,13 @@ type ParseResult struct {
 }
 
 type FetchResult struct {
-	Content     []byte
-	StatusCode  int
-	ContentType string
-	FinalURL    string
-	UserInfo    string
-	Route       string
+	Content       []byte
+	StatusCode    int
+	ContentType   string
+	FinalURL      string
+	UserInfo      string
+	SuggestedName string
+	Route         string
 }
 
 type LocalFile struct {
@@ -109,7 +110,9 @@ func FetchURL(rawURL string, localProxyPort int) (*FetchResult, error) {
 	}
 	const maxSubBytes = 16 * 1024 * 1024
 	var lastErr error
+	var triedRoutes []string
 	for _, rt := range routes {
+		triedRoutes = append(triedRoutes, rt.label)
 		for _, ua := range userAgents {
 			tr := &http.Transport{
 				Proxy:           rt.proxy,
@@ -139,26 +142,74 @@ func FetchURL(rawURL string, localProxyPort int) (*FetchResult, error) {
 				break
 			}
 			if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-				lastErr = fmt.Errorf("HTTP %d", resp.StatusCode)
+				if stText := http.StatusText(resp.StatusCode); stText != "" {
+					lastErr = fmt.Errorf("HTTP %d %s", resp.StatusCode, stText)
+				} else {
+					lastErr = fmt.Errorf("HTTP %d", resp.StatusCode)
+				}
 				continue
 			}
 			if len(body) > maxSubBytes {
 				return nil, fmt.Errorf("订阅内容超过 16MB 上限，已拒绝（避免静默截断导致节点丢失）")
 			}
 			return &FetchResult{
-				Content:     body,
-				StatusCode:  resp.StatusCode,
-				ContentType: resp.Header.Get("Content-Type"),
-				FinalURL:    resp.Request.URL.String(),
-				UserInfo:    resp.Header.Get("Subscription-Userinfo"),
-				Route:       rt.label,
+				Content:       body,
+				StatusCode:    resp.StatusCode,
+				ContentType:   resp.Header.Get("Content-Type"),
+				FinalURL:      resp.Request.URL.String(),
+				UserInfo:      resp.Header.Get("Subscription-Userinfo"),
+				SuggestedName: parseDispositionName(resp.Header.Get("Content-Disposition")),
+				Route:         rt.label,
 			}, nil
 		}
 	}
 	if lastErr == nil {
 		lastErr = errors.New("订阅请求失败")
 	}
-	return nil, lastErr
+	return nil, fmt.Errorf("订阅获取失败（已尝试 %s）: %w", strings.Join(triedRoutes, " / "), lastErr)
+}
+
+func parseDispositionName(hdr string) string {
+	hdr = strings.TrimSpace(hdr)
+	if hdr == "" {
+		return ""
+	}
+	var rawName string
+	for _, part := range strings.Split(hdr, ";") {
+		part = strings.TrimSpace(part)
+		low := strings.ToLower(part)
+		if strings.HasPrefix(low, "filename*=") {
+			val := strings.TrimSpace(part[len("filename*="):])
+			if idx := strings.Index(val, "''"); idx >= 0 {
+				val = val[idx+2:]
+			}
+			val = strings.Trim(val, `"'`)
+			if dec, err := url.QueryUnescape(val); err == nil && dec != "" {
+				rawName = dec
+				break
+			}
+			rawName = val
+			break
+		}
+		if strings.HasPrefix(low, "filename=") && rawName == "" {
+			val := strings.Trim(strings.TrimSpace(part[len("filename="):]), `"'`)
+			if dec, err := url.QueryUnescape(val); err == nil && dec != "" {
+				val = dec
+			}
+			rawName = val
+		}
+	}
+	rawName = strings.TrimSpace(filepath.Base(rawName))
+	if rawName == "" || rawName == "." || rawName == ".." {
+		return ""
+	}
+	for _, ext := range []string{".yaml", ".yml", ".txt", ".conf"} {
+		if strings.HasSuffix(strings.ToLower(rawName), ext) {
+			rawName = rawName[:len(rawName)-len(ext)]
+			break
+		}
+	}
+	return strings.TrimSpace(rawName)
 }
 
 // ParseContent parses Clash/Mihomo YAML, raw share URI list, or Base64-encoded URI list.
