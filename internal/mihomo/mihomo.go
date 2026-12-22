@@ -17,13 +17,13 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"gopkg.in/yaml.v3"
 
 	"flowgate/internal/apps"
 	"flowgate/internal/config"
+	"flowgate/internal/procs"
 	"flowgate/internal/sub"
 )
 
@@ -493,6 +493,9 @@ func MemoryEnv(profile string) (gogc string, memLimit string) {
 
 func Start(cfg *config.Config, sysProxy *apps.SystemProxy) error {
 	_ = Stop()
+	// 残留内核刚被杀时端口可能还没释放，等一等再拉新内核，
+	// 避免 17894 被占导致新内核起不来、回滚、watchdog 反复重启。
+	procs.WaitPortsFree([]int{config.RedirPort, config.WebRedirPort, config.ControllerPort, config.MixedPort}, 3*time.Second)
 
 	cfgPath, err := GenerateConfig(cfg, sysProxy)
 	if err != nil {
@@ -565,19 +568,22 @@ func restoreSelectedNode(cfg *config.Config) {
 }
 
 func Stop() error {
-	pid := ReadPID()
-	if pid > 0 && isMihomoProcess(pid) {
-		if proc, err := os.FindProcess(pid); err == nil {
-			_ = proc.Signal(syscall.SIGTERM)
-			deadline := time.Now().Add(2 * time.Second)
-			for time.Now().Before(deadline) && pidAlive(pid) {
-				time.Sleep(80 * time.Millisecond)
-			}
-			if pidAlive(pid) {
-				_ = proc.Signal(syscall.SIGKILL)
+	// 不只杀 pid 文件记录的那一个：软重启/热切换后可能残留多个 mihomo
+	// 实例并发抢 17894，按 cmdline 扫描全部清理。
+	targets := procs.MihomoPIDs()
+	if pid := ReadPID(); pid > 0 && isMihomoProcess(pid) {
+		found := false
+		for _, p := range targets {
+			if p == pid {
+				found = true
+				break
 			}
 		}
+		if !found {
+			targets = append(targets, pid)
+		}
 	}
+	procs.KillPIDs(targets)
 	_ = os.Remove(CorePIDPath())
 	_ = os.Remove(CoreStartTimePath())
 	return nil
@@ -608,10 +614,16 @@ func ReadPID() int {
 
 func IsRunning() (bool, int) {
 	pid := ReadPID()
-	if pid <= 0 || !isMihomoProcess(pid) {
-		return false, 0
+	if pid > 0 && isMihomoProcess(pid) {
+		return true, pid
 	}
-	return true, pid
+	// pid 文件丢失/过期但内核还在跑时认领残留实例，避免 watchdog
+	// 误判未运行而反复重启、与残留实例抢端口。
+	if pids := procs.MihomoPIDs(); len(pids) > 0 {
+		_ = os.WriteFile(CorePIDPath(), []byte(strconv.Itoa(pids[0])), 0o600)
+		return true, pids[0]
+	}
+	return false, 0
 }
 
 func PortsHealthy(domainProxyActive bool) bool {

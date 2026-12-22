@@ -30,6 +30,15 @@ KernelSU / Magisk 模块（SukiSU 等 KernelSU 分支同样可用）。Go 守护
 
 ## 更新记录
 
+### v2.3.2
+
+- **修复软重启仍卡开机动画**：开机/软重启阶段不再立即装分流规则。守护进程启动先撤残留规则直连（fail-open），等 `sys.boot_completed=1` 且 system_server 稳定后再装规则；面板先行启动，watchdog 在系统就绪前不重启内核/重装规则。service.sh 后台等待 boot_completed 后再拉起守护进程。
+
+### v2.3.1
+
+- **修复软重启卡开机动画**：软重启后旧守护进程与内核残留、新实例并发抢端口导致系统服务卡住。守护进程新增单实例文件锁，启动时按 cmdline 清理全部残留 daemon/mihomo 并等端口释放；service.sh 拉起前先清理残留，热切换等旧进程真正退出后再启动新版。
+- **修复 watchdog 日志刷屏**：cgroup 逃逸判定误匹配层级名导致每轮误报，escaping 日志改为同一内核只打一次。
+
 ### v2.3.0
 
 - **MIUIX 风格 WebUI 重构**：大圆角卡片、柔和投影、毛玻璃顶栏与悬浮底栏、大标题排版与流畅微动效；优化深色（纯黑分层）与浅色（浅灰底白卡）对比度，移除 `:root:has()` 与 `color-mix()` 以兼容旧版 WebView。
