@@ -119,3 +119,12 @@ func TestValidDomainAndTokenPersist(t *testing.T) {
 		t.Fatal("generated secrets must persist across Load")
 	}
 }
+
+func TestParseProcAge(t *testing.T) {
+	// /proc/<pid>/stat with field 22 (starttime) = 1200 ticks (12s) and uptime = 30.5s -> age ~18.5s
+	stat := "967 (system_server) S 1 967 967 0 -1 4194624 1 2 3 4 5 6 7 8 20 0 100 0 1200 10000 500"
+	age := parseProcAge(stat, "30.50 100.00")
+	if age < 18*1e9 || age > 19*1e9 {
+		t.Fatalf("expected ~18.5s age, got %v", age)
+	}
+}

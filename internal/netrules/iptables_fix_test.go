@@ -1,6 +1,7 @@
 package netrules
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -54,5 +55,58 @@ func TestTCP53And123ExemptWhenDNSInterceptOff(t *testing.T) {
 	v6 := BuildIPv6RestorePayload(cfg, uids, true)
 	if !strings.Contains(v6, "-p tcp -m multiport --dports 53,123 -m owner --uid-owner 10145 -j ACCEPT") {
 		t.Fatalf("IPv6 TCP 53/123 must be exempt when DNS intercept off:\n%s", v6)
+	}
+}
+
+func TestIPv6NoTProxyFallbackKeepsLocalAndBlocksPublicUDP53(t *testing.T) {
+	cfg := config.DefaultConfig()
+	cfg.Enabled = true
+	cfg.IPv6 = true
+	cfg.DNSIntercept = true
+	uids := []int{10145}
+
+	blocked := buildIPv6RestorePayload(cfg, uids, true, false)
+	localIdx := strings.Index(blocked, "-A ASH_FLW_BLOCK6 -d ::1/128 -j RETURN")
+	rejectIdx := strings.Index(blocked, "-A ASH_FLW_BLOCK6 -p udp -m owner --uid-owner 10145 -j REJECT --reject-with icmp6-no-route")
+	if localIdx < 0 || rejectIdx < 0 || localIdx > rejectIdx {
+		t.Fatalf("expected bypassCIDRsV6 before UDP REJECT in ChainBLOCK6:\n%s", blocked)
+	}
+	if strings.Contains(blocked, "-p udp --dport 53 -m owner --uid-owner 10145 -j ACCEPT") {
+		t.Fatalf("when DNSIntercept=true and !tproxy6, IPv6 UDP 53 must NOT be accepted directly:\n%s", blocked)
+	}
+
+	// Domain-only mode (no UIDs): IPv4 payload must only emit *nat without *mangle/*filter
+	cfgDom := config.DefaultConfig()
+	cfgDom.Enabled = true
+	cfgDom.DomainProxyEnabled = true
+	cfgDom.DomainRules = []string{"github.com"}
+	v4DomOnly := BuildIPv4RestorePayload(cfgDom, nil, nil)
+	if !strings.Contains(v4DomOnly, "*nat") || strings.Contains(v4DomOnly, "*mangle") || strings.Contains(v4DomOnly, "*filter") {
+		t.Fatalf("domain-only mode should only generate *nat table:\n%s", v4DomOnly)
+	}
+}
+
+func TestApplyRefusesBeforeBootCompletedOrSystemServer(t *testing.T) {
+	origBoot := config.IsBootCompletedFunc
+	origSys := config.SystemServerPIDFunc
+	defer func() {
+		config.IsBootCompletedFunc = origBoot
+		config.SystemServerPIDFunc = origSys
+	}()
+
+	cfg := config.DefaultConfig()
+	cfg.Enabled = true
+	cfg.DomainProxyEnabled = true
+
+	config.IsBootCompletedFunc = func() bool { return false }
+	config.SystemServerPIDFunc = func() int { return 1000 }
+	if err := Apply(cfg, []int{10145}, nil); !errors.Is(err, ErrSystemNotReady) {
+		t.Fatalf("Apply must refuse before boot_completed=1, got %v", err)
+	}
+
+	config.IsBootCompletedFunc = func() bool { return true }
+	config.SystemServerPIDFunc = func() int { return 0 }
+	if err := Apply(cfg, []int{10145}, nil); !errors.Is(err, ErrSystemNotReady) {
+		t.Fatalf("Apply must refuse when system_server is absent, got %v", err)
 	}
 }

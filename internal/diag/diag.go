@@ -3,6 +3,7 @@ package diag
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -335,18 +336,10 @@ func ImportBackup(cfg *config.Config, req ImportBackupRequest) (*ImportBackupRes
 
 	importedSubs := 0
 	if req.ImportSubs {
-		// Collect subscriptions from either top-level payload.Subs (v1.0.50 & v1.0.51) or src.Subs + payload.SubContents
-		inlineContents := make(map[string]string)
-		for k, v := range payload.SubContents {
-			inlineContents[k] = v
-		}
 		var subList []config.SubMeta
 		if len(payload.Subs) > 0 {
 			for _, entry := range payload.Subs {
 				subList = append(subList, entry.SubMeta)
-				if entry.Content != "" {
-					inlineContents[entry.ID] = entry.Content
-				}
 			}
 		} else {
 			subList = src.Subs
@@ -361,19 +354,22 @@ func ImportBackup(cfg *config.Config, req ImportBackupRequest) (*ImportBackupRes
 				continue
 			}
 			if content, ok := validatedSubContents[s.ID]; ok && content != "" {
-				if err := os.WriteFile(config.SubFilePath(s.ID), []byte(content), 0o600); err != nil {
+				if err := config.WriteFileAtomic(config.SubFilePath(s.ID), []byte(content), 0o600); err != nil {
 					return nil, fmt.Errorf("写入订阅「%s」失败: %w", s.Name, err)
 				}
 			}
 			if idx, ok := existing[s.ID]; ok {
 				cfg.Subs[idx] = s
 			} else {
+				existing[s.ID] = len(cfg.Subs)
 				cfg.Subs = append(cfg.Subs, s)
 			}
 			importedSubs++
 		}
 		if src.ActiveSubID != "" {
-			cfg.ActiveSubID = src.ActiveSubID
+			if _, ok := existing[src.ActiveSubID]; ok {
+				cfg.ActiveSubID = src.ActiveSubID
+			}
 		}
 	}
 
@@ -428,9 +424,10 @@ func ReadLogTail(path string, maxLines int) string {
 	if _, err := f.Seek(start, 0); err != nil {
 		return "（暂无日志）"
 	}
-	raw := make([]byte, info.Size()-start)
-	n, _ := f.Read(raw)
-	raw = raw[:n]
+	raw, err := io.ReadAll(io.LimitReader(f, maxBytes))
+	if err != nil && len(raw) == 0 {
+		return "（暂无日志）"
+	}
 	text := string(raw)
 	if partial {
 		if idx := strings.IndexByte(text, '\n'); idx >= 0 {
@@ -461,9 +458,10 @@ func TruncateLogFile(path string) {
 	if _, err := f.Seek(info.Size()-keep, 0); err != nil {
 		return
 	}
-	tail := make([]byte, keep)
-	n, _ := f.Read(tail)
-	tail = tail[:n]
+	tail, err := io.ReadAll(io.LimitReader(f, keep))
+	if err != nil || len(tail) == 0 {
+		return
+	}
 	if idx := indexByte(tail, '\n'); idx >= 0 {
 		tail = tail[idx+1:]
 	}
@@ -473,7 +471,10 @@ func TruncateLogFile(path string) {
 	if _, err := f.Write(tail); err != nil {
 		return
 	}
-	_ = f.Truncate(int64(len(tail)))
+	if err := f.Truncate(int64(len(tail))); err != nil {
+		return
+	}
+	_ = f.Sync()
 }
 
 func indexByte(b []byte, c byte) int {

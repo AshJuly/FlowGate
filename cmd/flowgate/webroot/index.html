@@ -36,24 +36,24 @@
 <style>
 :root{
   color-scheme:light dark;
-  --bg:#F2F3F5;
+  --bg:#F5F6F8;
   --card:#FFFFFF;
-  --surface-2:#F4F5F8;
+  --surface-2:#F4F6F9;
   --surface-3:#E9ECF2;
   --surface-4:#DCE1EB;
   --text:#111318;
-  --text-2:#525966;
-  --text-3:#707887;
-  --border:rgba(17,19,24,0.075);
-  --border-strong:rgba(17,19,24,0.14);
-  --glass:rgba(242,243,245,0.68);
-  --glass-nav-bg:linear-gradient(180deg,rgba(255,255,255,0.24) 0%,rgba(246,248,252,0.16) 100%);
-  --glass-nav-fallback:linear-gradient(180deg,rgba(255,255,255,0.92) 0%,rgba(240,243,248,0.86) 100%);
-  --glass-nav-border:rgba(255,255,255,0.72);
-  --glass-nav-shadow:inset 0 1px 0 rgba(255,255,255,0.78),inset 0 -1px 0 rgba(17,19,24,0.06),0 12px 34px rgba(15,23,42,0.13),0 3px 10px rgba(15,23,42,0.06);
-  --glass-pill-bg:linear-gradient(180deg,rgba(255,255,255,0.68) 0%,rgba(226,238,255,0.46) 100%);
-  --glass-pill-border:rgba(255,255,255,0.88);
-  --glass-pill-shadow:inset 0 1px 0 rgba(255,255,255,0.95),inset 0 -1px 0 rgba(39,114,240,0.09),0 3px 12px rgba(39,114,240,0.14),0 1px 3px rgba(17,19,24,0.05);
+  --text-2:#5A6270;
+  --text-3:#7A8291;
+  --border:rgba(17,19,24,0.065);
+  --border-strong:rgba(17,19,24,0.13);
+  --glass:rgba(245,246,248,0.62);
+  --glass-nav-bg:linear-gradient(180deg,rgba(255,255,255,0.34) 0%,rgba(246,249,255,0.24) 100%);
+  --glass-nav-fallback:linear-gradient(180deg,rgba(255,255,255,0.92) 0%,rgba(242,245,250,0.88) 100%);
+  --glass-nav-border:rgba(255,255,255,0.80);
+  --glass-nav-shadow:inset 0 1px 0 rgba(255,255,255,0.85),inset 0 -1px 0 rgba(17,19,24,0.05),0 14px 36px rgba(15,23,42,0.12),0 3px 10px rgba(15,23,42,0.06);
+  --glass-pill-bg:linear-gradient(180deg,rgba(255,255,255,0.78) 0%,rgba(229,240,255,0.58) 100%);
+  --glass-pill-border:rgba(255,255,255,0.92);
+  --glass-pill-shadow:inset 0 1px 0 rgba(255,255,255,0.96),0 3px 12px rgba(39,114,240,0.14),0 1px 3px rgba(17,19,24,0.05);
   --accent:#2772F0;
   --accent-hover:#1E63D9;
   --accent-soft:#EBF3FF;
@@ -94,14 +94,14 @@ html[data-theme="dark"]{
   --text-3:#868E9C;
   --border:rgba(255,255,255,0.085);
   --border-strong:rgba(255,255,255,0.16);
-  --glass:rgba(0,0,0,0.64);
-  --glass-nav-bg:linear-gradient(180deg,rgba(38,41,48,0.28) 0%,rgba(18,20,24,0.20) 100%);
-  --glass-nav-fallback:linear-gradient(180deg,rgba(36,39,46,0.90) 0%,rgba(20,22,26,0.86) 100%);
-  --glass-nav-border:rgba(255,255,255,0.16);
-  --glass-nav-shadow:inset 0 1px 0 rgba(255,255,255,0.24),inset 0 -1px 0 rgba(0,0,0,0.42),0 16px 40px rgba(0,0,0,0.62),0 4px 12px rgba(0,0,0,0.38);
-  --glass-pill-bg:linear-gradient(180deg,rgba(255,255,255,0.16) 0%,rgba(76,141,255,0.18) 100%);
-  --glass-pill-border:rgba(255,255,255,0.22);
-  --glass-pill-shadow:inset 0 1px 0 rgba(255,255,255,0.28),inset 0 -1px 0 rgba(0,0,0,0.30),0 4px 14px rgba(0,0,0,0.38);
+  --glass:rgba(0,0,0,0.62);
+  --glass-nav-bg:linear-gradient(180deg,rgba(36,39,46,0.40) 0%,rgba(19,21,26,0.30) 100%);
+  --glass-nav-fallback:linear-gradient(180deg,rgba(34,37,44,0.92) 0%,rgba(20,22,26,0.88) 100%);
+  --glass-nav-border:rgba(255,255,255,0.18);
+  --glass-nav-shadow:inset 0 1px 0 rgba(255,255,255,0.22),inset 0 -1px 0 rgba(0,0,0,0.42),0 16px 40px rgba(0,0,0,0.62),0 4px 12px rgba(0,0,0,0.38);
+  --glass-pill-bg:linear-gradient(180deg,rgba(255,255,255,0.18) 0%,rgba(76,141,255,0.20) 100%);
+  --glass-pill-border:rgba(255,255,255,0.24);
+  --glass-pill-shadow:inset 0 1px 0 rgba(255,255,255,0.26),inset 0 -1px 0 rgba(0,0,0,0.30),0 4px 14px rgba(0,0,0,0.38);
   --accent:#4C8DFF;
   --accent-hover:#649CFF;
   --accent-soft:rgba(76,141,255,0.18);
@@ -268,7 +268,7 @@ header.top{
 
 /* MIUIX Large Page Header */
 .page-head{
-  padding:6px 4px 14px;
+  padding:10px 4px 16px;
   display:flex;
   align-items:flex-end;
   justify-content:space-between;
@@ -277,16 +277,20 @@ header.top{
 }
 .page-title{
   margin:0;
-  font-size:26px;
+  font-size:28px;
   font-weight:700;
   letter-spacing:-0.025em;
   line-height:1.18;
   color:var(--text);
 }
 .page-sub{
-  margin:3px 0 0;
-  font-size:12.5px;
+  margin:4px 0 0;
+  font-size:13px;
   color:var(--text-2);
+}
+button:focus-visible,select:focus-visible,a:focus-visible{
+  outline:2px solid var(--accent);
+  outline-offset:2px;
 }
 
 /* Tab Section Fade-in */
@@ -309,11 +313,11 @@ nav.tabs{
   grid-template-columns:repeat(5,minmax(0,1fr));
   gap:2px;
   padding:5px;
-  border-radius:28px;
+  border-radius:30px;
   overflow:hidden;
   background:var(--glass-nav-bg);
-  backdrop-filter:saturate(200%) blur(42px);
-  -webkit-backdrop-filter:saturate(200%) blur(42px);
+  backdrop-filter:saturate(190%) blur(44px);
+  -webkit-backdrop-filter:saturate(190%) blur(44px);
   border:1px solid var(--glass-nav-border);
   box-shadow:var(--glass-nav-shadow);
 }
@@ -375,10 +379,10 @@ nav.tabs button:active{transform:scale(0.94)}
   background:var(--card);
   border:1px solid var(--border);
   border-radius:var(--radius-xl);
-  padding:18px;
+  padding:20px;
   box-shadow:var(--shadow-card);
 }
-.card + .card{margin-top:14px}
+.card + .card{margin-top:16px}
 .card h2{
   font-size:15.5px;
   margin:0 0 14px;
@@ -400,36 +404,379 @@ nav.tabs button:active{transform:scale(0.94)}
   white-space:nowrap;
 }
 
-/* MIUIX Hero Card (adapts cleanly to Light & Dark) */
-.hero{
+/* KernelSU / MIUIX Overview Bento Layout */
+.ov-bento{
+  display:grid;
+  grid-template-columns:minmax(0,1.22fr) minmax(0,1fr);
+  gap:12px;
+  align-items:stretch;
+}
+.ov-status{
   position:relative;
   overflow:hidden;
-  padding:20px;
-  background:var(--card);
+  border-radius:var(--radius-xl);
+  padding:20px 18px;
+  min-height:166px;
+  min-width:0;
+  display:flex;
+  flex-direction:column;
+  justify-content:flex-start;
+  background:linear-gradient(155deg,#EFEFF3 0%,#E6E8EE 100%);
   border:1px solid var(--border);
   box-shadow:var(--shadow-card);
-  transition:background-color .24s var(--ease),border-color .24s var(--ease);
+  transition:background .24s var(--ease),border-color .24s var(--ease);
 }
-.hero.hero-on{
-  background:linear-gradient(155deg,#FFFFFF 0%,#EDF4FF 100%);
-  border-color:rgba(39,114,240,0.22);
+.ov-status.hero-on{
+  background:linear-gradient(155deg,#E7F7EC 0%,#D6F0DF 100%);
+  border-color:rgba(22,163,74,0.20);
 }
-.hero.hero-err{
-  background:linear-gradient(155deg,#FFFFFF 0%,#FEF0EF 100%);
-  border-color:rgba(197,34,31,0.25);
+.ov-status.hero-err{
+  background:linear-gradient(155deg,#FDECEB 0%,#FAD9D7 100%);
+  border-color:rgba(197,34,31,0.26);
 }
-html[data-theme="dark"] .hero.hero-on{
-  background:linear-gradient(155deg,#181B22 0%,#14223B 100%);
-  border-color:rgba(76,141,255,0.28);
+html[data-theme="dark"] .ov-status{
+  background:linear-gradient(155deg,#1D1F25 0%,#15171C 100%);
+  border-color:var(--border);
 }
-html[data-theme="dark"] .hero.hero-err{
-  background:linear-gradient(155deg,#1C1618 0%,#301618 100%);
-  border-color:rgba(248,113,113,0.32);
+html[data-theme="dark"] .ov-status.hero-on{
+  background:linear-gradient(155deg,rgba(34,197,94,0.22) 0%,rgba(16,185,129,0.11) 100%);
+  border-color:rgba(74,222,128,0.26);
 }
-.hero-top{display:flex;justify-content:space-between;gap:14px;align-items:flex-start;flex-wrap:wrap}
-.hero-title{font-size:22px;font-weight:700;letter-spacing:-0.02em;margin:0 0 6px;color:var(--text);line-height:1.25}
-.hero-desc{color:var(--text-2);font-size:13px;max-width:560px;line-height:1.55}
-.hero-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+html[data-theme="dark"] .ov-status.hero-err{
+  background:linear-gradient(155deg,rgba(248,113,113,0.24) 0%,rgba(185,28,28,0.14) 100%);
+  border-color:rgba(248,113,113,0.34);
+}
+.ov-status-title{
+  position:relative;
+  z-index:1;
+  font-size:24px;
+  font-weight:700;
+  letter-spacing:-0.02em;
+  line-height:1.22;
+  color:var(--text);
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  min-width:0;
+}
+.ov-status.hero-on .ov-status-title{color:var(--good-text)}
+.ov-status.hero-err .ov-status-title{color:var(--bad-text)}
+.ov-status-meta{
+  position:relative;
+  z-index:1;
+  margin-top:8px;
+  display:flex;
+  flex-direction:column;
+  gap:3px;
+  font-size:12.5px;
+  line-height:1.45;
+  color:var(--text-2);
+  font-variant-numeric:tabular-nums;
+  min-width:0;
+}
+.ov-status-meta span{
+  min-width:0;
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+.ov-watermark{
+  position:absolute;
+  right:-22px;
+  bottom:-26px;
+  width:124px;
+  height:124px;
+  pointer-events:none;
+  z-index:0;
+  color:rgba(17,19,24,0.08);
+}
+.ov-status.hero-on .ov-watermark{color:rgba(22,163,74,0.16)}
+.ov-status.hero-err .ov-watermark{color:rgba(197,34,31,0.16)}
+html[data-theme="dark"] .ov-watermark{color:rgba(255,255,255,0.08)}
+html[data-theme="dark"] .ov-status.hero-on .ov-watermark{color:rgba(74,222,128,0.18)}
+html[data-theme="dark"] .ov-status.hero-err .ov-watermark{color:rgba(248,113,113,0.18)}
+.ov-watermark svg{width:100%;height:100%;display:block}
+
+.ov-side{
+  display:flex;
+  flex-direction:column;
+  gap:12px;
+  min-width:0;
+}
+.ov-mini{
+  flex:1;
+  min-width:0;
+  background:var(--card);
+  border:1px solid var(--border);
+  border-radius:var(--radius-xl);
+  padding:14px 16px;
+  box-shadow:var(--shadow-card);
+  display:flex;
+  flex-direction:column;
+  justify-content:center;
+}
+.ov-mini .k{
+  font-size:12.5px;
+  font-weight:500;
+  color:var(--text-2);
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+.ov-mini .v{
+  font-size:26px;
+  font-weight:700;
+  line-height:1.15;
+  margin-top:4px;
+  color:var(--text);
+  font-variant-numeric:tabular-nums;
+  letter-spacing:-0.02em;
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+.ov-mini .s{
+  font-size:11.5px;
+  color:var(--text-3);
+  margin-top:3px;
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+.ov-mini.good .s{color:var(--good-text)}
+.ov-mini.bad .s{color:var(--bad-text)}
+
+.ov-actions{
+  display:grid;
+  grid-template-columns:minmax(0,1.22fr) minmax(0,1fr);
+  gap:12px;
+  margin-top:12px;
+}
+.ov-actions .btn{
+  width:100%;
+  min-height:46px;
+  border-radius:16px;
+  font-size:14.5px;
+  font-weight:600;
+}
+
+.ov-node-card{
+  margin-top:14px;
+  background:var(--card);
+  border:1px solid var(--border);
+  border-radius:var(--radius-xl);
+  padding:8px 12px 8px 16px;
+  box-shadow:var(--shadow-card);
+  display:flex;
+  align-items:center;
+  gap:10px;
+  min-width:0;
+}
+.ov-node-card label{
+  font-size:13.5px;
+  font-weight:600;
+  color:var(--text-2);
+  flex:none;
+  white-space:nowrap;
+}
+.ov-select-wrap{
+  position:relative;
+  flex:1;
+  min-width:0;
+  height:38px;
+  display:flex;
+  align-items:center;
+  gap:6px;
+}
+.ov-select-display{
+  flex:1;
+  min-width:0;
+  font-weight:600;
+  font-size:14px;
+  line-height:38px;
+  color:var(--text);
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+  pointer-events:none;
+}
+.ov-select-wrap select{
+  position:absolute;
+  inset:0;
+  width:100%;
+  height:100%;
+  min-width:0;
+  min-height:38px;
+  margin:0;
+  padding:0;
+  border:0;
+  opacity:0;
+  cursor:pointer;
+  z-index:2;
+}
+.ov-select-caret{
+  flex:none;
+  width:16px;
+  height:16px;
+  color:var(--text-3);
+  pointer-events:none;
+  display:grid;
+  place-items:center;
+}
+.ov-select-caret svg{width:15px;height:15px;display:block}
+
+.ov-speed-grid{
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:12px;
+}
+.ov-speed-cell{
+  min-width:0;
+  background:var(--surface-2);
+  border:1px solid var(--border);
+  border-radius:var(--radius-lg);
+  padding:13px 14px;
+}
+.ov-speed-cell .k{
+  font-size:12px;
+  font-weight:600;
+  color:var(--text-2);
+  display:flex;
+  align-items:center;
+  gap:5px;
+}
+.ov-speed-cell .v{
+  margin-top:6px;
+  font-size:21px;
+  font-weight:700;
+  letter-spacing:-0.02em;
+  color:var(--text);
+  font-variant-numeric:tabular-nums;
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+.ov-speed-cell.down .arrow{color:var(--good);font-weight:700}
+.ov-speed-cell.up .arrow{color:var(--accent);font-weight:700}
+
+/* KernelSU-style vertical info card */
+.ov-info-list{
+  display:flex;
+  flex-direction:column;
+}
+.ov-info-item{
+  padding:11px 0;
+  border-bottom:1px solid var(--border);
+  min-width:0;
+}
+.ov-info-item:first-child{padding-top:2px}
+.ov-info-item:last-child{border-bottom:0;padding-bottom:2px}
+.ov-info-k{
+  font-size:14.5px;
+  font-weight:700;
+  color:var(--text);
+  line-height:1.35;
+}
+.ov-info-v{
+  margin-top:3px;
+  font-size:13px;
+  color:var(--text-2);
+  line-height:1.45;
+  font-variant-numeric:tabular-nums;
+  min-width:0;
+  overflow-wrap:break-word;
+  word-break:break-word;
+}
+.ov-quick{
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:10px;
+}
+.ov-quick .btn{
+  width:100%;
+  min-height:44px;
+  padding:0 10px;
+  border-radius:15px;
+  background:var(--surface-2);
+  color:var(--text);
+  border:1px solid var(--border);
+  font-size:13px;
+  font-weight:600;
+}
+.ov-quick .btn:hover{background:var(--surface-3)}
+.ov-quick .btn svg{color:var(--accent);width:16px;height:16px}
+.ov-section-gap{margin-top:14px}
+
+/* Watchdog Red Alert & Auto-Select Notice Banners */
+.alert-banner{
+  display:flex;
+  align-items:flex-start;
+  justify-content:space-between;
+  gap:12px;
+  flex-wrap:wrap;
+  padding:14px 16px;
+  border-radius:18px;
+  margin-top:14px;
+  font-size:13px;
+  line-height:1.5;
+}
+.alert-banner.err{
+  background:var(--bad-soft);
+  border:1px solid rgba(197,34,31,0.28);
+  color:var(--bad-text);
+}
+.alert-banner.info{
+  background:var(--accent-soft);
+  border:1px solid rgba(39,114,240,0.24);
+  color:var(--accent-text);
+}
+.alert-banner .ab-main{flex:1;min-width:200px}
+.alert-banner .ab-title{font-weight:700;margin-bottom:2px}
+.alert-banner .ab-acts{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+
+/* MIUIX Preference Row Icon Tile */
+.row-left{display:flex;align-items:center;gap:12px;min-width:0;flex:1}
+.row-icon{
+  width:36px;
+  height:36px;
+  border-radius:11px;
+  flex:none;
+  display:grid;
+  place-items:center;
+  background:var(--accent-soft);
+  color:var(--accent);
+}
+.row-icon.green{background:var(--good-soft);color:var(--good)}
+.row-icon.amber{background:var(--mid-soft);color:var(--mid)}
+.row-icon.red{background:var(--bad-soft);color:var(--bad)}
+.row-icon.gray{background:var(--surface-3);color:var(--text-2)}
+.row-icon svg{width:19px;height:19px}
+
+.log-meta{color:var(--text-3);font-size:10.5px;margin-right:6px;white-space:nowrap}
+.loss-badge{
+  flex:none;
+  font-size:10.5px;
+  font-weight:600;
+  padding:3px 7px;
+  border-radius:999px;
+  background:var(--mid-soft);
+  color:var(--mid-text);
+  font-variant-numeric:tabular-nums;
+}
+.loss-badge.bad{background:var(--bad-soft);color:var(--bad-text)}
+.pin-bar{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  padding:11px 14px;
+  margin-top:10px;
+  border-radius:16px;
+  background:var(--surface-2);
+  border:1px solid var(--border);
+}
+.pin-bar .t{font-size:13.5px;font-weight:600;color:var(--text)}
+.pin-bar .d{font-size:12px;color:var(--text-2);margin-top:1px}
 
 .hero-node{
   display:flex;
@@ -538,6 +885,8 @@ select{
   border:1px solid var(--border);
   border-radius:14px;
   color:var(--text);
+  -webkit-appearance:none;
+  -moz-appearance:none;
   appearance:none;
   background-image:linear-gradient(45deg,transparent 50%,var(--text-2) 50%),linear-gradient(135deg,var(--text-2) 50%,transparent 50%);
   background-position:calc(100% - 18px) 18px,calc(100% - 13px) 18px;
@@ -1442,7 +1791,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 
   <nav class="tabs" id="tabs" aria-label="主导航">
     <span class="nav-indicator" id="navIndicator" aria-hidden="true"></span>
-    <button data-tab="overview" class="active">
+    <button data-tab="overview" class="active" aria-current="page">
       <span class="nav-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/></svg></span>
       <span class="nav-label">概览</span>
     </button>
@@ -1469,57 +1818,124 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
       <div class="page-head">
         <div>
           <h2 class="page-title">概览</h2>
-          <div class="page-sub">透明代理状态与实时流量监控</div>
+          <div class="page-sub">FlowGate 分流代理</div>
         </div>
       </div>
 
-      <div class="card hero" id="heroCard">
-        <div class="hero-top">
-          <div>
-            <div class="hero-title" id="heroTitle">正在读取代理状态</div>
-            <div class="hero-desc" id="heroDesc">请稍候…</div>
+      <div class="ov-bento">
+        <div class="ov-status" id="heroCard">
+          <div class="ov-status-title" id="heroTitle">检测中</div>
+          <div class="ov-status-meta">
+            <span id="heroVersion">v2.4.0 · mihomo</span>
+            <span id="heroUptimeLine">运行 <b id="statUptime" style="font-weight:600">—</b></span>
+            <span id="statMem">内存 —</span>
           </div>
-          <div class="hero-actions">
-            <button class="btn primary" id="btnToggle">启用代理</button>
-            <button class="btn" id="btnReload">重载配置</button>
+          <div class="ov-watermark" id="heroWatermark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M8.5 12.5l2.5 2.5 4.8-5.2"/></svg>
           </div>
         </div>
-        <div class="hero-node">
-          <label for="nodeSelect">当前节点</label>
+
+        <div class="ov-side">
+          <div class="ov-mini">
+            <div class="k">接管应用</div>
+            <div class="v" id="statApps">0</div>
+            <div class="s" id="statAppsSub">按 UID 分流</div>
+          </div>
+          <div class="ov-mini" id="statConnsCard">
+            <div class="k">活跃连接</div>
+            <div class="v" id="statConns">0</div>
+            <div class="s" id="statRulesSub">mihomo 内核</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="ov-actions">
+        <button class="btn primary" id="btnToggle" type="button">启用</button>
+        <button class="btn" id="btnReload" type="button">重启服务</button>
+      </div>
+
+      <div class="alert-banner err" id="watchdogAlertBanner" hidden>
+        <div class="ab-main">
+          <div class="ab-title">看门狗告警</div>
+          <div id="watchdogAlertText"></div>
+        </div>
+        <div class="ab-acts">
+          <button class="btn sm danger" id="btnWatchdogRestart" type="button">重启服务</button>
+        </div>
+      </div>
+
+      <div class="alert-banner info" id="autoSelectBanner" hidden>
+        <div class="ab-main">
+          <div class="ab-title" id="autoSelectBannerTitle"></div>
+          <div id="autoSelectBannerSub"></div>
+        </div>
+        <div class="ab-acts">
+          <button class="btn sm tonal" id="btnPinFromBanner" type="button">固定当前节点</button>
+          <button class="btn sm ghost" id="btnDismissAutoBanner" type="button">知道了</button>
+        </div>
+      </div>
+
+      <div class="warnings" id="warnings"></div>
+
+      <div class="ov-node-card">
+        <label for="nodeSelect">当前节点</label>
+        <div class="ov-select-wrap">
+          <span class="ov-select-display" id="nodeSelectDisplay">读取中…</span>
+          <span class="ov-select-caret" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></span>
           <select id="nodeSelect" aria-label="选择代理节点"><option>读取中…</option></select>
-          <button class="btn sm ghost" id="btnNodeRefresh" title="刷新节点">刷新</button>
         </div>
-        <div class="warnings" id="warnings"></div>
-        <div class="grid" id="stats">
-          <div class="stat wide">
-            <div class="k">实时速率</div>
-            <div class="speed-pair">
-              <span class="speed-item down"><span class="arrow">↓</span><span class="val" id="statSpeedDown">—</span></span>
-              <span class="speed-item up"><span class="arrow">↑</span><span class="val" id="statSpeedUp">—</span></span>
-            </div>
-            <div class="s" id="statSpeedTotal">累计 ↑ — · ↓ —</div>
+        <button class="btn sm ghost" id="btnNodeRefresh" type="button" title="刷新节点">刷新</button>
+      </div>
+
+      <div class="card ov-section-gap">
+        <h2><span class="h2-l">实时速率</span></h2>
+        <div class="ov-speed-grid">
+          <div class="ov-speed-cell down">
+            <div class="k"><span class="arrow">↓</span><span>下行速率</span></div>
+            <div class="v" id="statSpeedDown">—</div>
           </div>
-          <div class="stat"><div class="k">活跃连接</div><div class="v" id="statConns">—</div><div class="s" id="statRulesSub">mihomo 内核</div></div>
-          <div class="stat"><div class="k">运行时长</div><div class="v" id="statUptime">—</div><div class="s" id="statMem">内存 —</div></div>
-          <div class="stat"><div class="k">分流范围</div><div class="v" id="statApps">—</div><div class="s" id="statAppsSub">按应用分流</div></div>
-          <div class="stat"><div class="k">规则引擎</div><div class="v" id="statRules">—</div><div class="s" id="statUIDs">—</div></div>
-          <div class="stat"><div class="k">DNS 防护</div><div class="v" id="statSysProxy">—</div><div class="s" id="statDNSSub">53 端口防污染</div></div>
-          <div class="stat"><div class="k">订阅节点</div><div class="v" id="statSub">—</div><div class="s" id="statSubSub">Clash / Mihomo</div></div>
+          <div class="ov-speed-cell up">
+            <div class="k"><span class="arrow">↑</span><span>上行速率</span></div>
+            <div class="v" id="statSpeedUp">—</div>
+          </div>
         </div>
       </div>
 
-      <div class="card">
+      <div class="card ov-section-gap">
+        <div class="ov-info-list">
+          <div class="ov-info-item">
+            <div class="ov-info-k">当前订阅</div>
+            <div class="ov-info-v" id="statSubName">未导入</div>
+          </div>
+          <div class="ov-info-item">
+            <div class="ov-info-k">节点数量</div>
+            <div class="ov-info-v" id="statSubCount">—</div>
+          </div>
+          <div class="ov-info-item">
+            <div class="ov-info-k">累计流量</div>
+            <div class="ov-info-v" id="statSpeedTotal">↑ — · ↓ —</div>
+          </div>
+          <div class="ov-info-item">
+            <div class="ov-info-k">DNS 防护</div>
+            <div class="ov-info-v" id="statDNSInfo">—</div>
+          </div>
+          <div class="ov-info-item">
+            <div class="ov-info-k">规则引擎</div>
+            <div class="ov-info-v" id="statRulesInfo">—</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card ov-section-gap">
         <h2><span class="h2-l">快捷操作</span></h2>
-        <div class="quick">
-          <button class="btn" id="quickGoogle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>Google 服务</button>
-          <button class="btn" id="quickSubs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>导入订阅</button>
-          <button class="btn" id="quickSysProxy"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>检测系统代理</button>
-          <button class="btn" id="quickLogs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>日志反馈</button>
+        <div class="ov-quick">
+          <button class="btn" id="quickGoogle" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>Google</button>
+          <button class="btn" id="quickSubs" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>导入订阅</button>
+          <button class="btn" id="quickLogs" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>查看日志</button>
         </div>
-        <div class="hint mt12">仅对已选应用按 UID 接管流量，未选应用保持原生直连，不改动系统全局代理。</div>
       </div>
 
-      <div class="card">
+      <div class="card ov-section-gap">
         <h2><span class="h2-l">最近日志</span><span class="sub">mihomo</span></h2>
         <div class="log-box compact" id="overviewLog">正在读取…</div>
       </div>
@@ -1709,8 +2125,8 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     <section id="tab-speed" hidden>
       <div class="page-head">
         <div>
-          <h2 class="page-title">节点测速</h2>
-          <div class="page-sub" id="speedSub">延迟与连通性</div>
+          <h2 class="page-title">节点</h2>
+          <div class="page-sub" id="speedSub">测速、切换与自动优选</div>
         </div>
       </div>
 
@@ -1722,6 +2138,25 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
           </div>
           <span class="node-proto" id="nodeCurrentType" hidden></span>
           <span class="speed-badge" id="nodeCurrentDelay">—</span>
+        </div>
+        <div class="pin-bar">
+          <div>
+            <div class="t">固定当前节点</div>
+            <div class="d" id="nodePinDesc">开启后不会因为节点劣化而自动切走</div>
+          </div>
+          <label class="switch" title="固定当前节点">
+            <input id="nodePinToggle" type="checkbox" aria-label="固定当前节点">
+            <span class="track"></span><span class="knob"></span>
+          </label>
+        </div>
+        <div class="alert-banner info" id="nodeAutoNotice" hidden>
+          <div class="ab-main">
+            <div class="ab-title" id="nodeAutoNoticeTitle"></div>
+            <div id="nodeAutoNoticeSub"></div>
+          </div>
+          <div class="ab-acts">
+            <button class="btn sm ghost" id="btnDismissNodeAuto" type="button">知道了</button>
+          </div>
         </div>
         <div class="toolbar mt12">
           <div class="search">
@@ -1765,25 +2200,72 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
       </div>
 
       <div class="card">
+        <h2><span class="h2-l">节点自动优选</span><span class="sub" id="autoSelectSub">定时测速与无感切换</span></h2>
+        <div class="setting-row">
+          <div class="row-left">
+            <span class="row-icon green"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg></span>
+            <div><div class="t">开启自动优选</div><div class="d">定时测试同组节点延迟与丢包；当前节点连续劣化 3 次自动切换（两次切换至少间隔 10 分钟，不断开已有连接）。</div></div>
+          </div>
+          <label class="switch"><input id="setAutoSelect" type="checkbox"><span class="track"></span><span class="knob"></span></label>
+        </div>
+        <div class="setting-row">
+          <div class="row-left">
+            <span class="row-icon amber"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg></span>
+            <div><div class="t">固定当前节点</div><div class="d">锁定你手动选中的节点，不再自动切走。</div></div>
+          </div>
+          <label class="switch"><input id="setPinNode" type="checkbox"><span class="track"></span><span class="knob"></span></label>
+        </div>
+        <div class="setting-row">
+          <div class="row-left">
+            <span class="row-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg></span>
+            <div><div class="t">测速间隔</div><div class="d">后台检查当前节点状态的频率，默认每 5 分钟。</div></div>
+          </div>
+          <select class="select" id="setAutoInterval" style="width:auto;min-width:124px"><option value="1">1 分钟</option><option value="3">3 分钟</option><option value="5">5 分钟</option><option value="10">10 分钟</option><option value="15">15 分钟</option><option value="30">30 分钟</option></select>
+        </div>
+        <div class="setting-row">
+          <div class="row-left">
+            <span class="row-icon gray"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg></span>
+            <div><div class="t">劣化延迟阈值</div><div class="d">平均延迟高于此值或丢包严重时计为一次劣化。</div></div>
+          </div>
+          <select class="select" id="setAutoThreshold" style="width:auto;min-width:124px"><option value="300">300 ms</option><option value="500">500 ms</option><option value="800">800 ms</option><option value="1000">1000 ms</option><option value="1500">1500 ms</option></select>
+        </div>
+      </div>
+
+      <div class="card">
         <h2><span class="h2-l">代理设置</span></h2>
         <div class="setting-row">
-          <div><div class="t">IPv6 透明代理</div><div class="d">开启后接管已选应用的 IPv6；关闭时阻断已选应用 IPv6，避免绕过代理。</div></div>
+          <div class="row-left">
+            <span class="row-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg></span>
+            <div><div class="t">IPv6 透明代理</div><div class="d">开启后接管已选应用的 IPv6；关闭时自动阻断已选应用 IPv6，避免绕过代理。</div></div>
+          </div>
           <label class="switch"><input id="setIPv6" type="checkbox"><span class="track"></span><span class="knob"></span></label>
         </div>
         <div class="setting-row">
-          <div><div class="t">DNS 53 防污染劫持</div><div class="d">将已选应用的 53 端口 DNS 定向至内核 DoH，防止路由器污染为 127.0.0.1 导致 Google/X 离线。</div></div>
+          <div class="row-left">
+            <span class="row-icon green"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></span>
+            <div><div class="t">DNS 53 防污染</div><div class="d">将已选应用的 53 端口请求转给内核 DoH，防止路由器劫持。</div></div>
+          </div>
           <label class="switch"><input id="setDNS" type="checkbox"><span class="track"></span><span class="knob"></span></label>
         </div>
         <div class="setting-row">
-          <div><div class="t">系统代理回退</div><div class="d">可选。检测系统原有 HTTP 代理作为兜底出口，未设置不影响机场订阅。</div></div>
+          <div class="row-left">
+            <span class="row-icon gray"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/></svg></span>
+            <div><div class="t">系统代理回退</div><div class="d">没有导入订阅时，可用系统已设置的 HTTP 代理作为出口。</div></div>
+          </div>
           <label class="switch"><input id="setSysProxy" type="checkbox"><span class="track"></span><span class="knob"></span></label>
         </div>
         <div class="setting-row">
-          <div><div class="t">系统代理直通</div><div class="d">已选应用访问系统代理地址时直接放行，避免造成双重代理。</div></div>
+          <div class="row-left">
+            <span class="row-icon gray"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5l7 7-7 7"/></svg></span>
+            <div><div class="t">放行系统代理</div><div class="d">已选应用访问系统代理地址时直接放行，避免套娃。</div></div>
+          </div>
           <label class="switch"><input id="setBypass" type="checkbox"><span class="track"></span><span class="knob"></span></label>
         </div>
         <div class="setting-row">
-          <div><div class="t">内核内存档位</div><div class="d">省内存适合后台轻量常驻，高性能适合高并发刷图/视频与大文件下载。</div></div>
+          <div class="row-left">
+            <span class="row-icon amber"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/></svg></span>
+            <div><div class="t">内存档位</div><div class="d">省内存适合轻量后台常驻，高性能适合高并发下载和视频。</div></div>
+          </div>
           <select class="select" id="setMemProfile" style="width:auto;min-width:132px"><option value="low">省内存 (40M)</option><option value="balanced">均衡 (80M)</option><option value="high">高性能 (128M)</option></select>
         </div>
       </div>
@@ -2012,6 +2494,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
                 <button type="button" role="tab" aria-selected="false" data-log-lvl="error">错误</button>
                 <button type="button" role="tab" aria-selected="false" data-log-lvl="warn">警告</button>
                 <button type="button" role="tab" aria-selected="false" data-log-lvl="info">信息</button>
+                <button type="button" role="tab" aria-selected="false" data-log-lvl="debug">调试</button>
               </div>
               <span class="hint" id="logMatchInfo">—</span>
             </div>
@@ -2032,12 +2515,13 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
       </div>
 
       <div class="card">
-        <h2><span class="h2-l">维护操作</span></h2>
+        <h2><span class="h2-l">服务操作</span></h2>
         <div class="row">
-          <button class="btn" id="btnReload2">重载配置</button>
-          <button class="btn danger" id="btnStop">停止并清除分流</button>
+          <button class="btn primary" id="btnRestartService" type="button">重启服务</button>
+          <button class="btn" id="btnReload2" type="button">重载配置</button>
+          <button class="btn danger" id="btnStop" type="button">停止代理</button>
         </div>
-        <div class="hint mt8">停止后会原子卸载 ASH_FLW 分流规则链并关闭 mihomo 内核；本机其他网络连接不受影响。</div>
+        <div class="hint mt8">重启服务会重新拉起内核、重装分流规则并重置看门狗告警；停止后会清除所有分流规则并关闭内核。</div>
       </div>
     </section>
   </main>
@@ -2268,6 +2752,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     logQuery: "",
     logPaused: false,
     logRawLines: [],
+    logEntries: [],
     logFilterTimer: 0,
     themeMode: "auto",
     fbCategory: "app_not_working",
@@ -2609,7 +3094,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     }
     $("statSpeedDown").textContent = fmtSpeed(state.speedDownBps);
     $("statSpeedUp").textContent = fmtSpeed(state.speedUpBps);
-    $("statSpeedTotal").textContent = "累计 ↑ " + fmtBytes(data.upload_total || 0) + " · ↓ " + fmtBytes(data.download_total || 0);
+    $("statSpeedTotal").textContent = "↑ " + fmtBytes(data.upload_total || 0) + " · ↓ " + fmtBytes(data.download_total || 0);
     $("statConns").textContent = String(data.connections || 0);
     if (typeof data.core_uptime_sec === "number" && data.core_uptime_sec >= 0) {
       state.uptimeSec = data.core_uptime_sec;
@@ -2623,19 +3108,59 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
   function renderOverview(){
     var st = state.status;
     if (!st) return;
+    var wd = st.watchdog || {};
+    var wdHalted = !!wd.halted;
     var heroCard = $("heroCard");
+    var isErr = st.enabled && (!st.core_running || wdHalted);
     if (heroCard) {
-      heroCard.className = "card hero" + (st.enabled ? (st.core_running ? " hero-on" : " hero-err") : "");
+      heroCard.className = "ov-status" + (st.enabled ? (isErr ? " hero-err" : " hero-on") : "");
     }
-    $("heroTitle").textContent = st.enabled ? (st.core_running ? "透明代理运行中" : "代理已启用，内核未运行") : "透明代理已停用";
-    var domOn = !!(st.domain_proxy_enabled && (st.domain_count || 0) > 0);
-    var desc = st.enabled
-      ? ("已选 " + st.selected_count + " 个应用" + (domOn ? ("，并开启 " + st.domain_count + " 个网站域名分流") : "") + "；其余流量走本机网络。")
-      : "启用后仅接管已选应用" + (domOn ? "与配置域名" : "") + "，未命中流量保持本机网络直连。";
-    if (st.node) desc += " 当前节点：" + st.node + "。";
-    $("heroDesc").textContent = desc;
-    $("btnToggle").textContent = st.enabled ? "停用代理" : "启用代理";
+    var wm = $("heroWatermark");
+    if (wm) {
+      if (isErr) {
+        wm.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>';
+      } else if (st.enabled && st.core_running) {
+        wm.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M8.5 12.5l2.5 2.5 4.8-5.2"/></svg>';
+      } else {
+        wm.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="9" y1="9" x2="15" y2="15"/></svg>';
+      }
+    }
+    $("heroTitle").textContent = st.enabled
+      ? (wdHalted ? "看门狗告警" : (st.core_running ? "已激活" : "服务异常"))
+      : "未启用";
+    var verEl = $("heroVersion");
+    if (verEl) {
+      verEl.textContent = "v" + (st.version || "2.4.0") + (st.mihomo_version ? (" · " + st.mihomo_version) : " · mihomo");
+    }
+    $("btnToggle").textContent = st.enabled ? "停用" : "启用";
     $("btnToggle").className = "btn " + (st.enabled ? "" : "primary");
+
+    /* Watchdog red alert banner */
+    var wdBanner = $("watchdogAlertBanner");
+    var wdText = $("watchdogAlertText");
+    if (wdBanner && wdText) {
+      if (st.enabled && wd.alert) {
+        wdText.textContent = wd.alert;
+        wdBanner.hidden = false;
+      } else {
+        wdBanner.hidden = true;
+      }
+    }
+
+    /* Auto-select switch notice banner */
+    var autoSt = st.auto_select || {};
+    var asBanner = $("autoSelectBanner");
+    if (asBanner) {
+      if (autoSt.notice && !autoSt.notice_dismissed) {
+        $("autoSelectBannerTitle").textContent = autoSt.notice;
+        $("autoSelectBannerSub").textContent = autoSt.last_switch_from
+          ? ("原节点：" + autoSt.last_switch_from + (autoSt.last_switch_reason ? (" · " + autoSt.last_switch_reason) : ""))
+          : "可在节点页固定当前节点，关闭自动切换";
+        asBanner.hidden = false;
+      } else {
+        asBanner.hidden = true;
+      }
+    }
 
     var sel = $("nodeSelect");
     var nodes = st.proxy_nodes || [];
@@ -2664,24 +3189,44 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
       }
       sel.dataset.sig = nodeSig;
     }
+    var disp = $("nodeSelectDisplay");
+    if (disp) {
+      disp.textContent = !st.core_running ? "内核未运行" : (!nodes.length ? "暂无可用节点" : (st.node || nodes[0] || "未选择"));
+    }
 
     renderTelemetry(st);
 
-    $("statApps").textContent = String(st.selected_count || 0) + " 应用";
+    var domOn = !!(st.domain_proxy_enabled && (st.domain_count || 0) > 0);
+    $("statApps").textContent = String(st.selected_count || 0);
     $("statAppsSub").textContent = domOn
-      ? ("另含 " + st.domain_count + " 个网站域名")
-      : (st.selected_count ? "按 UID 精确分流" : "尚未选择应用");
-    $("statRules").textContent = st.rules_applied ? "已生效" : "未生效";
-    $("statUIDs").textContent = "生效 " + (st.applied_uid_count || 0) + " UID";
-    $("statRulesSub").textContent = st.core_running ? ("PID " + st.core_pid) : "mihomo 未运行";
-    $("statRules").parentElement.className = "stat " + (st.enabled ? (st.rules_applied ? "good" : "bad") : "");
+      ? ("含 " + st.domain_count + " 个域名")
+      : (st.selected_count ? "按 UID 分流" : "暂未选择");
 
+    var connsCard = $("statConnsCard");
+    if (connsCard) {
+      connsCard.className = "ov-mini" + (st.enabled ? (st.rules_applied ? " good" : " bad") : "");
+    }
+    $("statRulesSub").textContent = st.core_running
+      ? (st.rules_applied ? "规则已生效" : "规则未生效")
+      : "内核未运行";
+
+    if ($("statSubName")) {
+      $("statSubName").textContent = st.active_sub
+        ? st.active_sub.name
+        : ((st.use_system_proxy && st.system_proxy && st.system_proxy.host) ? ("系统代理 " + st.system_proxy.host + ":" + st.system_proxy.port) : "未导入");
+    }
+    if ($("statSubCount")) {
+      $("statSubCount").textContent = st.active_sub
+        ? ((st.active_sub.count || 0) + " 个节点")
+        : "0 个节点";
+    }
     var dnsOn = st.dns_intercept !== false;
-    $("statSysProxy").textContent = dnsOn ? "DoH 已开启" : ((st.system_proxy && st.system_proxy.host) ? (st.system_proxy.host + ":" + st.system_proxy.port) : "系统直通");
-    if ($("statDNSSub")) $("statDNSSub").textContent = dnsOn ? "127.0.0.1:1053 防污染" : "未接管 53 端口";
-    $("statSysProxy").parentElement.className = "stat " + (dnsOn ? "good" : "");
-    $("statSub").textContent = st.active_sub ? (st.active_sub.count + " 节点") : "未导入";
-    $("statSubSub").textContent = st.active_sub ? st.active_sub.name : "可使用系统代理回退";
+    if ($("statDNSInfo")) {
+      $("statDNSInfo").textContent = dnsOn ? "DoH 已开启 · 127.0.0.1:1053 防污染" : "未接管 53 端口（系统直通）";
+    }
+    if ($("statRulesInfo")) {
+      $("statRulesInfo").textContent = (st.rules_applied ? "已生效" : "未生效") + " · " + (st.applied_uid_count || 0) + " 个 UID" + (st.core_running ? (" · PID " + st.core_pid) : "");
+    }
 
     var warnBox = $("warnings");
     var seen = {};
@@ -2739,6 +3284,16 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
   function renderRuntimeInfo(){
     var st = state.status;
     if (!st) return;
+    var wd = st.watchdog || {};
+    var wdSummary = wd.halted
+      ? ("已暂停重试（失败 " + (wd.repair_fails || 3) + "/3）")
+      : (wd.last_check_at ? ("正常 · 上次 " + fmtDate(wd.last_check_at)) : "每分钟自检（待首次检查）");
+    var as = st.auto_select || {};
+    var asSummary = !st.auto_select_enabled
+      ? "已关闭"
+      : (st.pin_current_node
+        ? "已固定当前节点"
+        : ("每 " + (st.auto_select_interval_min || 5) + " 分钟 · 阈值 " + (st.auto_select_threshold_ms || 800) + "ms" + (as.current_delay_ms ? (" · 当前 " + as.current_delay_ms + "ms / 丢包 " + (as.current_loss_pct || 0) + "%") : "")));
     var rows = [
       ["模块名称", (st && st.name) ? st.name : "FlowGate 分流代理"],
       ["模块版本", st.version ? ("v" + st.version) : "—"],
@@ -2746,6 +3301,8 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
       ["mihomo", st.mihomo_version || "—"],
       ["代理状态", st.core_running ? ("运行中 · PID " + st.core_pid) : (st.enabled ? "已启用，未运行" : "已停用")],
       ["守护引擎", st.daemon_running ? "Go 守护运行中" : "未运行（KernelSU WebUI 仍可用）"],
+      ["规则看门狗", wdSummary],
+      ["自动优选", asSummary],
       ["端口", "TPROXY " + st.tproxy_port + " · Mixed " + st.mixed_port + " · DNS 1053 · API " + st.controller_port],
       ["面板监听", (st.panel.bind || "0.0.0.0") + ":" + st.panel.port + (st.panel.enabled ? "" : "（已关闭）")],
       ["模块目录", st.module_dir || "/data/adb/modules/ashflow"],
@@ -2774,7 +3331,10 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
       [$("setIPv6"), !!st.ipv6],
       [$("setDNS"), st.dns_intercept !== false],
       [$("setSysProxy"), !!st.use_system_proxy],
-      [$("setBypass"), !!st.bypass_system_proxy]
+      [$("setBypass"), !!st.bypass_system_proxy],
+      [$("setAutoSelect"), st.auto_select_enabled !== false],
+      [$("setPinNode"), !!st.pin_current_node],
+      [$("nodePinToggle"), !!st.pin_current_node]
     ];
     items.forEach(function(item){
       if (item[0] && document.activeElement !== item[0] && item[0].checked !== item[1]) item[0].checked = item[1];
@@ -2782,6 +3342,18 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     var mp = $("setMemProfile");
     var wantMp = st.memory_profile || "balanced";
     if (mp && document.activeElement !== mp && mp.value !== wantMp) mp.value = wantMp;
+    var ai = $("setAutoInterval");
+    var wantAi = String(st.auto_select_interval_min || 5);
+    if (ai && document.activeElement !== ai && ai.value !== wantAi) ai.value = wantAi;
+    var at = $("setAutoThreshold");
+    var wantAt = String(st.auto_select_threshold_ms || 800);
+    if (at && document.activeElement !== at && at.value !== wantAt) at.value = wantAt;
+    var subEl = $("autoSelectSub");
+    if (subEl) {
+      subEl.textContent = st.auto_select_enabled === false
+        ? "已关闭"
+        : (st.pin_current_node ? "已固定当前节点" : ("每 " + wantAi + " 分钟 · 阈值 " + wantAt + "ms"));
+    }
   }
 
   function renderAll(){
@@ -2940,15 +3512,20 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     }
   }
 
-  /* Log Level Coloring & Keyword Filtering */
-  function detectLogLevel(line){
-    var low = String(line || "").toLowerCase();
-    var m = low.match(/level=(error|fatal|warn(?:ing)?|info|debug)/);
-    if (m) return (m[1] === "warning" || m[1] === "warn") ? "warn" : (m[1] === "fatal" ? "error" : m[1]);
-    if (/\b(error|err|fatal|panic|fail(?:ed)?)\b/.test(low) || /\[error\]/.test(low)) return "error";
-    if (/\bwarn(?:ing)?\b/.test(low) || /\[warn(?:ing)?\]/.test(low)) return "warn";
-    if (/\b(level=debug|debug)\b/.test(low) || /\[debug\]/.test(low)) return "debug";
+  /* Structured Log Rendering (strictly uses backend entry.level — never guesses from message text) */
+  function normalizeEntryLevel(lvl){
+    var s = String(lvl || "info").toLowerCase();
+    if (s === "error" || s === "warn" || s === "info" || s === "debug") return s;
     return "info";
+  }
+
+  function shortLogTime(ts){
+    if (!ts) return "";
+    var s = String(ts);
+    var tIdx = s.indexOf("T");
+    if (tIdx >= 0 && s.length >= tIdx + 9) return s.slice(tIdx + 1, tIdx + 9);
+    if (s.length >= 19) return s.slice(11, 19);
+    return "";
   }
 
   function highlightKeyword(text, kw){
@@ -2970,22 +3547,42 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     return out;
   }
 
-  function renderLogLines(container, lines, opts){
+  function normalizeLogPayload(data){
+    if (data && Array.isArray(data.entries)) {
+      return data.entries.map(function(e){
+        return {
+          time: e.time || "",
+          level: normalizeEntryLevel(e.level),
+          component: e.component || "",
+          msg: (e.msg != null && e.msg !== "") ? String(e.msg) : String(e.raw || ""),
+          raw: String(e.raw || e.msg || "")
+        };
+      });
+    }
+    var lines = (data && Array.isArray(data.lines)) ? data.lines : [];
+    return lines.filter(Boolean).map(function(line){
+      return {time: "", level: "info", component: "", msg: String(line), raw: String(line)};
+    });
+  }
+
+  function renderLogEntries(container, entries, opts){
     if (!container) return {shown: 0, total: 0};
     opts = opts || {};
     var kw = (opts.query || "").trim();
     var kwLow = kw.toLowerCase();
     var lvlFilter = opts.level || "all";
-    var total = lines.length;
+    var hideDebug = !!opts.hideDebug;
+    var total = entries.length;
     var filtered = [];
-    for (var i = 0; i < lines.length; i++) {
-      var line = lines[i];
-      if (!line) continue;
-      if (line.indexOf("reject loopback connection") >= 0) continue;
-      var lvl = detectLogLevel(line);
+    for (var i = 0; i < entries.length; i++) {
+      var e = entries[i];
+      if (!e || !e.msg) continue;
+      var lvl = normalizeEntryLevel(e.level);
+      if (hideDebug && lvl === "debug") continue;
       if (lvlFilter !== "all" && lvl !== lvlFilter) continue;
-      if (kwLow && line.toLowerCase().indexOf(kwLow) < 0) continue;
-      filtered.push({text: line, lvl: lvl});
+      var searchHay = (e.time + " " + e.component + " " + e.msg).toLowerCase();
+      if (kwLow && searchHay.indexOf(kwLow) < 0) continue;
+      filtered.push({entry: e, lvl: lvl});
     }
     if (!filtered.length) {
       container.innerHTML = '<div class="hint" style="padding:12px 4px;text-align:center">' +
@@ -2994,9 +3591,15 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     }
     var tagMap = {error: "ERR", warn: "WRN", info: "INF", debug: "DBG"};
     container.innerHTML = filtered.map(function(item){
+      var e = item.entry;
+      var t = shortLogTime(e.time);
+      var meta = [];
+      if (t) meta.push(t);
+      if (e.component && e.component !== "core" && e.component !== "rules") meta.push(e.component);
+      var metaHTML = meta.length ? ('<span class="log-meta">' + esc(meta.join(" ")) + '</span>') : '';
       return '<div class="log-line lvl-' + item.lvl + '">' +
         '<span class="log-tag">' + (tagMap[item.lvl] || "INF") + '</span>' +
-        '<span>' + highlightKeyword(item.text, kw) + '</span>' +
+        '<span>' + metaHTML + highlightKeyword(e.msg, kw) + '</span>' +
         '</div>';
     }).join("");
     return {shown: filtered.length, total: total};
@@ -3006,8 +3609,8 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     state.overviewLogAt = Date.now();
     try {
       var data = await call("logs", {source:"core", lines:30});
-      var lines = data.lines || [];
-      renderLogLines($("overviewLog"), lines, {level: "all", query: ""});
+      var entries = normalizeLogPayload(data);
+      renderLogEntries($("overviewLog"), entries, {level: "all", query: "", hideDebug: true});
     } catch (e) {
       $("overviewLog").textContent = e.message || "日志读取失败";
     }
@@ -3046,10 +3649,11 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     }
   }
 
-  async function reloadProxy(btn){
-    setBusy(btn, true, "重载中");
+  async function reloadProxy(btn, isRestart){
+    setBusy(btn, true, isRestart ? "重启中" : "重载中");
     try {
-      var st = KSU_MODE ? await runSubJob("reload", {}) : await call("reload");
+      var act = isRestart ? "restart" : "reload";
+      var st = KSU_MODE ? await runSubJob(act, {}) : await call(act);
       if (st && typeof st.enabled !== "undefined") {
         state.status = st;
       } else {
@@ -3060,12 +3664,24 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
       state.nodeTestGen++;
       state.trafficPrev = null;
       renderAll();
-      toast("配置已重载", "ok");
+      toast(isRestart ? "服务已重启" : "配置已重载", "ok");
     } catch (e) {
-      toast(e.message || "重载失败", "err");
+      toast(e.message || (isRestart ? "重启失败" : "重载失败"), "err");
       await refreshStatus(true);
     } finally {
       setBusy(btn, false);
+    }
+  }
+
+  async function dismissAutoSelectNotice(){
+    try {
+      var res = await call("auto_select_dismiss", {});
+      if (state.status && state.status.auto_select) {
+        state.status.auto_select = res;
+      }
+      renderAll();
+    } catch (e) {
+      toast(e.message || "操作失败", "err");
     }
   }
 
@@ -3482,7 +4098,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     return tested ? "超时" : "未测";
   }
 
-  function nodeRowHTML(name, ptype, delay, current, isAuto, tested, stale, pending){
+  function nodeRowHTML(name, ptype, delay, current, isAuto, tested, stale, pending, lossPct){
     var badge;
     if (isAuto) {
       badge = '<span class="badge">策略组</span>';
@@ -3492,6 +4108,9 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
       var text = (stale && delay > 0) ? ("上次 " + delay + " ms") : nodeDelayText(delay, tested);
       badge = '<span class="speed-badge ' + (stale ? "stale" : delayClass(delay, tested)) + '">' + esc(text) + '</span>';
     }
+    var lossBadge = (!isAuto && lossPct > 0)
+      ? ('<span class="loss-badge' + (lossPct >= 50 ? ' bad' : '') + '">丢包 ' + lossPct + '%</span>')
+      : '';
     var spinning = !isAuto && !!state.nodeTestingOne[name];
     var testBtn = isAuto ? "" :
       '<button class="icon-btn' + (spinning ? ' spinning' : '') + '" data-test-node="' + attr(name) + '" title="测速"' + (spinning ? ' disabled' : '') + '>' +
@@ -3501,7 +4120,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     return '<div class="node-row' + (current ? " cur" : "") + '" data-node="' + attr(name) + '">' +
       '<span class="node-check">✓</span>' +
       '<span class="node-main"><span class="node-name">' + esc(name) + '</span>' + protoTag + curBadge + '</span>' +
-      badge + testBtn + '</div>';
+      lossBadge + badge + testBtn + '</div>';
   }
 
   function getSortedNodes(){
@@ -3627,6 +4246,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
         type: x.type || n.type || "",
         origIdx: n.origIdx != null ? n.origIdx : idx,
         delay: x.delay || 0,
+        loss_pct: x.loss_pct != null ? x.loss_pct : (n.loss_pct || 0),
         current: n.name === d.now,
         stale: !!x.stale,
         pending: !!x.pending,
@@ -3709,7 +4329,32 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     }
     curEl.textContent = curText;
     curEl.className = "speed-badge " + curCls;
-    $("speedSub").textContent = d.group ? (d.group + " · " + (d.nodes || []).length + " 个节点") : "延迟与连通性";
+    var pinToggle = $("nodePinToggle");
+    if (pinToggle && state.status && document.activeElement !== pinToggle) {
+      pinToggle.checked = !!state.status.pin_current_node;
+    }
+    var autoSt = (state.status && state.status.auto_select) ? state.status.auto_select : {};
+    var pinDesc = $("nodePinDesc");
+    if (pinDesc && state.status) {
+      pinDesc.textContent = state.status.pin_current_node
+        ? "已固定：当前节点劣化时也不会自动切换"
+        : (state.status.auto_select_enabled === false
+          ? "自动优选未开启，仅保留手动切换"
+          : ("自动优选每 " + (state.status.auto_select_interval_min || 5) + " 分钟检测一次，连续劣化 3 次自动切换"));
+    }
+    var nodeBanner = $("nodeAutoNotice");
+    if (nodeBanner) {
+      if (autoSt.notice && !autoSt.notice_dismissed) {
+        $("nodeAutoNoticeTitle").textContent = autoSt.notice;
+        $("nodeAutoNoticeSub").textContent = autoSt.last_switch_from
+          ? ("原节点：" + autoSt.last_switch_from + (autoSt.last_switch_reason ? (" · " + autoSt.last_switch_reason) : ""))
+          : "打开上方「固定当前节点」可锁定手工选择";
+        nodeBanner.hidden = false;
+      } else {
+        nodeBanner.hidden = true;
+      }
+    }
+    $("speedSub").textContent = d.group ? (d.group + " · " + (d.nodes || []).length + " 个节点") : "测速、切换与自动优选";
 
     if (!d.core_running) {
       $("speedSummary").textContent = d.message || "代理未运行，请先启用代理";
@@ -3734,15 +4379,15 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     var spinKeys = Object.keys(state.nodeTestingOne).filter(function(k){ return state.nodeTestingOne[k]; }).sort().join(",");
     var sig = (d.auto_current ? "1" : "0") + "|" + (d.now || "") + "|" + (tested ? "1" : "0") + "|" +
       state.nodeQuery + "|" + state.nodeSort + "|" + (state.nodeOnlyAlive ? "1" : "0") + "|" + spinKeys + "|" +
-      list.map(function(n){ return n.name + ":" + (n.type || "") + ":" + (n.delay || 0) + ":" + (n.current ? 1 : 0) + ":" + (n.stale ? 1 : 0) + ":" + (n.pending ? 1 : 0); }).join("\u0001");
+      list.map(function(n){ return n.name + ":" + (n.type || "") + ":" + (n.delay || 0) + ":" + (n.loss_pct || 0) + ":" + (n.current ? 1 : 0) + ":" + (n.stale ? 1 : 0) + ":" + (n.pending ? 1 : 0); }).join("\u0001");
     if (force || state.nodeRenderKey !== sig) {
       state.nodeRenderKey = sig;
       var html = "";
       if (!state.nodeOnlyAlive && !state.nodeQuery.trim()) {
-        html += nodeRowHTML(d.auto || "自动选择", "", 0, !!d.auto_current, true, tested, false, false);
+        html += nodeRowHTML(d.auto || "自动选择", "", 0, !!d.auto_current, true, tested, false, false, 0);
       }
       html += list.map(function(n){
-        return nodeRowHTML(n.name, n.type || "", n.delay || 0, !!n.current, false, tested || !!d.testing, !!n.stale, !!n.pending);
+        return nodeRowHTML(n.name, n.type || "", n.delay || 0, !!n.current, false, tested || !!d.testing, !!n.stale, !!n.pending, n.loss_pct || 0);
       }).join("");
       if (!list.length) {
         html = '<div class="empty">' + (state.nodeOnlyAlive ? "暂无可用延迟节点，请点击「全部测速」" : "没有匹配的节点") + '</div>';
@@ -4592,7 +5237,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 
   function renderLiveLogs(){
     var box = $("settingsLog");
-    var stats = renderLogLines(box, state.logRawLines || [], {
+    var stats = renderLogEntries(box, state.logEntries || [], {
       level: state.logLevel || "all",
       query: state.logQuery || ""
     });
@@ -4611,9 +5256,11 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     try {
       var data = await call("logs", {source: state.logSource || "core", lines: 240});
       state.logRawLines = data.lines || [];
+      state.logEntries = normalizeLogPayload(data);
       renderLiveLogs();
     } catch (e) {
       state.logRawLines = [];
+      state.logEntries = [];
       $("settingsLog").textContent = e.message || "日志读取失败";
     } finally {
       setBusy(btn, false);
@@ -4868,7 +5515,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     var rows = [
       ["模块名称", (st && st.name) ? st.name : "FlowGate 分流代理"],
       ["模块 ID", (st && st.id) ? st.id : "ashflow"],
-      ["当前版本", (st && st.version) ? ("v" + st.version) : "v2.3.2"],
+      ["当前版本", (st && st.version) ? ("v" + st.version) : "v2.3.0"],
       ["模块作者", (st && st.author) ? st.author : "AshJuly"],
       ["控制与内核", "FlowGate Go Engine + " + ((st && st.mihomo_version) ? ("mihomo " + st.mihomo_version) : "mihomo")],
       ["设备环境", st && st.system_info ? ((st.system_info.model || "—") + " · Android " + (st.system_info.android || "—") + " · " + (st.system_info.abi || "")) : "—"]
@@ -5274,7 +5921,10 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     if (!force && state.tab === name) return;
     state.tab = name;
     Array.prototype.forEach.call(document.querySelectorAll("#tabs button"), function(b){
-      b.classList.toggle("active", b.getAttribute("data-tab") === name);
+      var isOn = b.getAttribute("data-tab") === name;
+      b.classList.toggle("active", isOn);
+      if (isOn) b.setAttribute("aria-current", "page");
+      else b.removeAttribute("aria-current");
     });
     syncNavIndicator(false);
     ["overview","apps","subs","speed","settings"].forEach(function(t){
@@ -5366,8 +6016,17 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     });
     $("masterToggle").addEventListener("change", function(){ toggleProxy(); });
     $("btnToggle").addEventListener("click", function(){ toggleProxy(); });
-    $("btnReload").addEventListener("click", function(){ reloadProxy($("btnReload")); });
-    $("btnReload2").addEventListener("click", function(){ reloadProxy($("btnReload2")); });
+    $("btnReload").addEventListener("click", function(){ reloadProxy($("btnReload"), true); });
+    $("btnReload2").addEventListener("click", function(){ reloadProxy($("btnReload2"), false); });
+    if ($("btnRestartService")) $("btnRestartService").addEventListener("click", function(){ reloadProxy($("btnRestartService"), true); });
+    if ($("btnWatchdogRestart")) $("btnWatchdogRestart").addEventListener("click", function(){ reloadProxy($("btnWatchdogRestart"), true); });
+    if ($("btnPinFromBanner")) $("btnPinFromBanner").addEventListener("click", async function(){
+      await updateSetting("pin_current_node", true, this);
+      await dismissAutoSelectNotice();
+    });
+    if ($("btnDismissAutoBanner")) $("btnDismissAutoBanner").addEventListener("click", dismissAutoSelectNotice);
+    if ($("btnDismissNodeAuto")) $("btnDismissNodeAuto").addEventListener("click", dismissAutoSelectNotice);
+    if ($("nodePinToggle")) $("nodePinToggle").addEventListener("change", function(){ updateSetting("pin_current_node", this.checked, this); });
     $("btnStop").addEventListener("click", async function(){
       if (!confirm("停止代理并清除分流规则？")) return;
       if (!state.status || !state.status.enabled) { toast("代理当前未启用"); return; }
@@ -5376,6 +6035,8 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     $("nodeSelect").addEventListener("change", async function(){
       var name = this.value;
       if (!name) return;
+      var disp = $("nodeSelectDisplay");
+      if (disp) disp.textContent = name;
       try {
         var st = await call("node_select", {node: name});
         state.status = st;
@@ -5440,22 +6101,13 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
       btn.addEventListener("click", function(){ switchTab(btn.getAttribute("data-tab")); });
     });
 
+    if ($("quickRestart")) $("quickRestart").addEventListener("click", function(){ reloadProxy($("quickRestart"), true); });
     $("quickGoogle").addEventListener("click", selectGoogle);
     $("addGoogle").addEventListener("click", selectGoogle);
     $("quickSubs").addEventListener("click", function(){ switchTab("subs"); setTimeout(function(){ $("subUrl").focus(); }, 200); });
-    $("quickSysProxy").addEventListener("click", async function(){
-      setBusy(this, true, "检测中");
-      try {
-        await call("sysproxy_refresh");
-        await refreshStatus(true);
-        toast("系统代理已重新检测", "ok");
-      } catch (e) {
-        toast(e.message || "检测失败", "err");
-      } finally { setBusy(this, false); }
-    });
     $("quickLogs").addEventListener("click", function(){
       switchTab("settings");
-      switchLogPane("feedback");
+      switchLogPane("live");
       setTimeout(function(){
         var el = $("feedbackCard");
         if (el && el.scrollIntoView) el.scrollIntoView({behavior: "smooth", block: "start"});
@@ -5641,6 +6293,10 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     $("setSysProxy").addEventListener("change", function(){ updateSetting("use_system_proxy", this.checked, this); });
     $("setBypass").addEventListener("change", function(){ updateSetting("bypass_system_proxy", this.checked, this); });
     if ($("setMemProfile")) $("setMemProfile").addEventListener("change", function(){ updateSetting("memory_profile", this.value, this); });
+    if ($("setAutoSelect")) $("setAutoSelect").addEventListener("change", function(){ updateSetting("auto_select_enabled", this.checked, this); });
+    if ($("setPinNode")) $("setPinNode").addEventListener("change", function(){ updateSetting("pin_current_node", this.checked, this); });
+    if ($("setAutoInterval")) $("setAutoInterval").addEventListener("change", function(){ updateSetting("auto_select_interval_min", parseInt(this.value, 10) || 5, this); });
+    if ($("setAutoThreshold")) $("setAutoThreshold").addEventListener("change", function(){ updateSetting("auto_select_threshold_ms", parseInt(this.value, 10) || 800, this); });
 
     $("toggleToken").addEventListener("click", function(){
       var input = $("panelToken");

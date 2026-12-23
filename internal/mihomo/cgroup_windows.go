@@ -4,6 +4,8 @@ package mihomo
 
 import "os/exec"
 
+func ConfigureDetachedProc(cmd *exec.Cmd) {}
+
 func configureProcAttr(cmd *exec.Cmd) {}
 
 func EscapeCgroup(pid int) {}

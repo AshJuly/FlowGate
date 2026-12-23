@@ -16,6 +16,7 @@ import (
 	"flowgate/internal/apps"
 	"flowgate/internal/config"
 	"flowgate/internal/diag"
+	"flowgate/internal/logx"
 	"flowgate/internal/mihomo"
 	"flowgate/internal/netrules"
 	"flowgate/internal/sub"
@@ -72,10 +73,16 @@ type StatusResponse struct {
 	MemoryProfile      string            `json:"memory_profile"`
 	UseSystemProxy     bool              `json:"use_system_proxy"`
 	BypassSystemProxy  bool              `json:"bypass_system_proxy"`
-	ActiveSub          *config.SubMeta   `json:"active_sub"`
-	Node               string            `json:"node"`
-	ProxyNodes         []string          `json:"proxy_nodes"`
-	SystemProxy        *apps.SystemProxy `json:"system_proxy"`
+	ActiveSub             *config.SubMeta   `json:"active_sub"`
+	Node                  string            `json:"node"`
+	ProxyNodes            []string          `json:"proxy_nodes"`
+	AutoSelectEnabled     bool              `json:"auto_select_enabled"`
+	AutoSelectIntervalMin int               `json:"auto_select_interval_min"`
+	AutoSelectThresholdMs int               `json:"auto_select_threshold_ms"`
+	PinCurrentNode        bool              `json:"pin_current_node"`
+	AutoSelect            AutoSelectStatus  `json:"auto_select"`
+	Watchdog              WatchdogStatus    `json:"watchdog"`
+	SystemProxy           *apps.SystemProxy `json:"system_proxy"`
 	SystemInfo         apps.SystemInfo   `json:"system_info"`
 	Panel              PanelStatus       `json:"panel"`
 	TProxyPort         int               `json:"tproxy_port"`
@@ -129,7 +136,7 @@ func ReadDaemonPID() int {
 	}
 	if cmdline, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid)); err == nil {
 		s := string(cmdline)
-		if !strings.Contains(s, "ashflow") && !strings.Contains(s, "ksu-proxy") {
+		if !strings.Contains(s, "flowgate") && !strings.Contains(s, "ashflow") && !strings.Contains(s, "ksu-proxy") {
 			return 0
 		}
 	}
@@ -158,17 +165,18 @@ func EnsureLatestDaemon() {
 	}
 	if exe, err := os.Executable(); err == nil {
 		diag.TruncateLogFile(BootLogPath())
-		logFile, _ := os.OpenFile(BootLogPath(), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+		logFile, openErr := os.OpenFile(BootLogPath(), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 		cmd := exec.Command(exe, "service")
-		if logFile != nil {
+		mihomo.ConfigureDetachedProc(cmd)
+		if openErr == nil && logFile != nil {
 			cmd.Stdout = logFile
 			cmd.Stderr = logFile
 		}
-		if cmd.Start() == nil {
-			_ = cmd.Process.Release()
+		if startErr := cmd.Start(); startErr == nil {
+			go func() { _ = cmd.Wait() }()
 		}
 		if logFile != nil {
-			logFile.Close()
+			_ = logFile.Close()
 		}
 	}
 }
@@ -206,7 +214,19 @@ func BuildStatus(cfg *config.Config) *StatusResponse {
 	}
 
 	lastErr := readLastError()
+	autoSt := LoadAutoSelectState()
+	autoSt.Enabled = cfg.AutoSelectEnabled
+	autoSt.IntervalMin = cfg.AutoSelectIntervalMin
+	autoSt.ThresholdMs = cfg.AutoSelectThresholdMs
+	autoSt.Pinned = cfg.PinCurrentNode
+	if autoSt.CurrentNode == "" && nodeNow != "" {
+		autoSt.CurrentNode = nodeNow
+	}
+	wdSt := LoadWatchdogState()
 	var warnings []string
+	if wdSt.Halted && wdSt.Alert != "" {
+		warnings = append(warnings, wdSt.Alert)
+	}
 	if lastErr != "" {
 		warnings = append(warnings, "最近一次启用/重载失败: "+lastErr)
 	}
@@ -253,11 +273,17 @@ func BuildStatus(cfg *config.Config) *StatusResponse {
 		MemoryProfile:      cfg.MemoryProfile,
 		UseSystemProxy:     cfg.UseSystemProxy,
 		BypassSystemProxy:  cfg.BypassSystemProxy,
-		ActiveSub:          cfg.ActiveSub(),
-		Node:               nodeNow,
-		ProxyNodes:         proxyNodes,
-		SystemProxy:        sysProxy,
-		SystemInfo:         sysInfo,
+		ActiveSub:             cfg.ActiveSub(),
+		Node:                  nodeNow,
+		ProxyNodes:            proxyNodes,
+		AutoSelectEnabled:     cfg.AutoSelectEnabled,
+		AutoSelectIntervalMin: cfg.AutoSelectIntervalMin,
+		AutoSelectThresholdMs: cfg.AutoSelectThresholdMs,
+		PinCurrentNode:        cfg.PinCurrentNode,
+		AutoSelect:            autoSt,
+		Watchdog:              wdSt,
+		SystemProxy:           sysProxy,
+		SystemInfo:            sysInfo,
 		Panel: PanelStatus{
 			Enabled: pInfo.Enabled,
 			Bind:    pInfo.Bind,
@@ -272,6 +298,7 @@ func BuildStatus(cfg *config.Config) *StatusResponse {
 		DataDir:        config.DataDir(),
 		AppsStamp:      apps.AppsStamp(),
 		Warnings:       warnings,
+		LastError:      lastErr,
 	}
 }
 
@@ -389,6 +416,7 @@ func Dispatch(action string, rawPayload []byte) (any, error) {
 
 	case "enable":
 		return withLockedConfig(func(cfg *config.Config) (any, error) {
+			ResetWatchdogState()
 			cfg.Enabled = true
 			if err := config.Save(cfg); err != nil {
 				return nil, err
@@ -399,24 +427,32 @@ func Dispatch(action string, rawPayload []byte) (any, error) {
 				_ = config.Save(cfg)
 				return nil, err
 			}
+			logx.Info("api", "代理已启用")
 			return BuildStatus(cfg), nil
 		})
 
 	case "disable":
 		return withLockedConfig(func(cfg *config.Config) (any, error) {
+			ResetWatchdogState()
 			cfg.Enabled = false
 			if err := config.Save(cfg); err != nil {
 				return nil, err
 			}
-			_ = ApplyRuntime(cfg)
+			if err := ApplyRuntime(cfg); err != nil {
+				logx.Warn("api", "停用清理时出现异常", "err", err.Error())
+			}
+			logx.Info("api", "代理已停用并清除分流规则")
 			return BuildStatus(cfg), nil
 		})
 
-	case "reload":
+	case "reload", "restart":
 		return withLockedConfig(func(cfg *config.Config) (any, error) {
+			ResetWatchdogState()
 			if err := ApplyRuntime(cfg); err != nil {
+				logx.Error("api", "服务重启/重载失败", "action", action, "err", err.Error())
 				return nil, err
 			}
+			logx.Info("api", "服务已重载/重启", "action", action)
 			return BuildStatus(cfg), nil
 		})
 
@@ -445,8 +481,11 @@ func Dispatch(action string, rawPayload []byte) (any, error) {
 					sysProxy := apps.DetectSystemProxy()
 					if err := netrules.Apply(cfg, uids, sysProxy); err != nil {
 						netrules.Clear()
+						recordLastError(err)
 						return nil, err
 					}
+					recordLastError(nil)
+					ResetWatchdogState()
 				}
 			}
 			return BuildStatus(cfg), nil
@@ -480,41 +519,73 @@ func Dispatch(action string, rawPayload []byte) (any, error) {
 
 	case "config_set":
 		var req struct {
-			IPv6              *bool   `json:"ipv6"`
-			DNSIntercept      *bool   `json:"dns_intercept"`
-			MemoryProfile     *string `json:"memory_profile"`
-			UseSystemProxy    *bool   `json:"use_system_proxy"`
-			BypassSystemProxy *bool   `json:"bypass_system_proxy"`
+			IPv6                  *bool   `json:"ipv6"`
+			DNSIntercept          *bool   `json:"dns_intercept"`
+			MemoryProfile         *string `json:"memory_profile"`
+			UseSystemProxy        *bool   `json:"use_system_proxy"`
+			BypassSystemProxy     *bool   `json:"bypass_system_proxy"`
+			AutoSelectEnabled     *bool   `json:"auto_select_enabled"`
+			AutoSelectIntervalMin *int    `json:"auto_select_interval_min"`
+			AutoSelectThresholdMs *int    `json:"auto_select_threshold_ms"`
+			PinCurrentNode        *bool   `json:"pin_current_node"`
 		}
 		if err := json.Unmarshal(rawPayload, &req); err != nil {
 			return nil, err
 		}
 		return withLockedConfig(func(cfg *config.Config) (any, error) {
-			if req.IPv6 != nil {
+			needRuntimeReload := false
+			if req.IPv6 != nil && *req.IPv6 != cfg.IPv6 {
 				cfg.IPv6 = *req.IPv6
+				needRuntimeReload = true
 			}
-			if req.DNSIntercept != nil {
+			if req.DNSIntercept != nil && *req.DNSIntercept != cfg.DNSIntercept {
 				cfg.DNSIntercept = *req.DNSIntercept
+				needRuntimeReload = true
 			}
-			if req.MemoryProfile != nil {
+			if req.MemoryProfile != nil && *req.MemoryProfile != cfg.MemoryProfile {
 				cfg.MemoryProfile = *req.MemoryProfile
+				needRuntimeReload = true
 			}
-			if req.UseSystemProxy != nil {
+			if req.UseSystemProxy != nil && *req.UseSystemProxy != cfg.UseSystemProxy {
 				cfg.UseSystemProxy = *req.UseSystemProxy
+				needRuntimeReload = true
 			}
-			if req.BypassSystemProxy != nil {
+			if req.BypassSystemProxy != nil && *req.BypassSystemProxy != cfg.BypassSystemProxy {
 				cfg.BypassSystemProxy = *req.BypassSystemProxy
+				needRuntimeReload = true
+			}
+			if req.AutoSelectEnabled != nil {
+				cfg.AutoSelectEnabled = *req.AutoSelectEnabled
+			}
+			if req.AutoSelectIntervalMin != nil {
+				cfg.AutoSelectIntervalMin = *req.AutoSelectIntervalMin
+			}
+			if req.AutoSelectThresholdMs != nil {
+				cfg.AutoSelectThresholdMs = *req.AutoSelectThresholdMs
+			}
+			if req.PinCurrentNode != nil {
+				cfg.PinCurrentNode = *req.PinCurrentNode
+				st := LoadAutoSelectState()
+				st.Pinned = cfg.PinCurrentNode
+				if cfg.PinCurrentNode {
+					st.ConsecutiveBad = 0
+				}
+				SaveAutoSelectState(st)
 			}
 			if err := config.Save(cfg); err != nil {
 				return nil, err
 			}
-			if cfg.Enabled {
+			if cfg.Enabled && needRuntimeReload {
+				ResetWatchdogState()
 				if err := ApplyRuntime(cfg); err != nil {
 					return nil, err
 				}
 			}
 			return BuildStatus(cfg), nil
 		})
+
+	case "auto_select_dismiss":
+		return DismissAutoSelectNotice(), nil
 
 	case "apps":
 		list := apps.ListInstalled()
@@ -639,7 +710,10 @@ func Dispatch(action string, rawPayload []byte) (any, error) {
 				return nil, err
 			}
 			if cfg.Enabled {
-				_ = ApplyRuntime(cfg)
+				ResetWatchdogState()
+				if err := ApplyRuntime(cfg); err != nil {
+					logx.Warn("api", "删除订阅后重载失败（已 fail-open 撤除规则）", "err", err.Error())
+				}
 			}
 			return BuildStatus(cfg), nil
 		})
@@ -701,7 +775,10 @@ func Dispatch(action string, rawPayload []byte) (any, error) {
 				return nil, err
 			}
 			cfg.SelectedNode = req.Node
-			_ = config.Save(cfg)
+			if err := config.Save(cfg); err != nil {
+				return nil, err
+			}
+			ClearAutoSelectNotice(req.Node)
 			return BuildStatus(cfg), nil
 		})
 
@@ -728,17 +805,16 @@ func Dispatch(action string, rawPayload []byte) (any, error) {
 			src = "core"
 			text = diag.Redact(diag.ReadLogTail(mihomo.CoreLogPath(), req.Lines))
 		}
-		var lineList []string
-		trimmed := strings.TrimSpace(text)
-		if trimmed != "" && trimmed != "（暂无日志）" {
-			lineList = strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
-		} else {
-			lineList = []string{}
+		entries := logx.ParseLines(text, src)
+		lineList := make([]string, 0, len(entries))
+		for _, e := range entries {
+			lineList = append(lineList, e.Raw)
 		}
 		return map[string]any{
-			"source": src,
-			"text":   text,
-			"lines":  lineList,
+			"source":  src,
+			"text":    text,
+			"lines":   lineList,
+			"entries": entries,
 		}, nil
 
 	case "sysproxy_refresh":
@@ -921,7 +997,8 @@ func handleSubImport(rawURL, filePath, content, name string) (map[string]any, er
 	res, err := withLockedConfig(func(cfg *config.Config) (any, error) {
 		id := "sub_" + config.RandomHex(6)
 		filename := id + ".yaml"
-		if err := sub.SaveNormalizedProxies(filepath.Join(config.SubsDir(), filename), parsed.Proxies); err != nil {
+		subPath := filepath.Join(config.SubsDir(), filename)
+		if err := sub.SaveNormalizedProxies(subPath, parsed.Proxies); err != nil {
 			return nil, err
 		}
 		meta := config.SubMeta{
@@ -939,6 +1016,7 @@ func handleSubImport(rawURL, filePath, content, name string) (map[string]any, er
 		cfg.Subs = append(cfg.Subs, meta)
 		cfg.ActiveSubID = id
 		if err := config.Save(cfg); err != nil {
+			_ = os.Remove(subPath)
 			return nil, err
 		}
 		var applyErrMsg string
@@ -1206,17 +1284,14 @@ func cleanupStaleJobs() {
 }
 
 func writeJob(rec *JobRecord) error {
-	_ = config.EnsureDirs()
+	if err := config.EnsureDirs(); err != nil {
+		return err
+	}
 	b, err := json.Marshal(rec)
 	if err != nil {
 		return err
 	}
-	p := jobPath(rec.ID)
-	tmp := p + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, p)
+	return config.WriteFileAtomic(jobPath(rec.ID), b, 0o600)
 }
 
 func ReadJobStatus(id string) (*JobRecord, error) {
@@ -1256,8 +1331,9 @@ func StartAsyncJob(rawPayload []byte) (map[string]any, error) {
 	exe, err := os.Executable()
 	if err == nil {
 		cmd := exec.Command(exe, "_job", id)
+		mihomo.ConfigureDetachedProc(cmd)
 		if startErr := cmd.Start(); startErr == nil {
-			_ = cmd.Process.Release()
+			go func() { _ = cmd.Wait() }()
 			return map[string]any{"id": id}, nil
 		}
 	}

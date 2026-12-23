@@ -17,13 +17,13 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"gopkg.in/yaml.v3"
 
 	"flowgate/internal/apps"
 	"flowgate/internal/config"
-	"flowgate/internal/procs"
 	"flowgate/internal/sub"
 )
 
@@ -106,6 +106,7 @@ type NodeItem struct {
 	Name    string `json:"name"`
 	Type    string `json:"type,omitempty"`
 	Delay   int    `json:"delay"`
+	LossPct int    `json:"loss_pct,omitempty"`
 	Current bool   `json:"current"`
 	Stale   bool   `json:"stale,omitempty"`
 	Pending bool   `json:"pending,omitempty"`
@@ -134,6 +135,16 @@ func DelayCachePath() string    { return filepath.Join(config.RuntimeDir(), "del
 func BinaryPath() string        { return filepath.Join(config.ModuleDir(), "bin", "mihomo") }
 func CACertPath() string        { return filepath.Join(config.ModuleDir(), "etc", "cacert.pem") }
 
+// IsInfoNodeName reports whether a node name looks like an airport info/banner entry.
+func IsInfoNodeName(name string) bool {
+	for _, kw := range infoNodeKeywords {
+		if strings.Contains(name, kw) {
+			return true
+		}
+	}
+	return false
+}
+
 func isInfoNode(p map[string]any) bool {
 	name, _ := p["name"].(string)
 	server, _ := p["server"].(string)
@@ -150,15 +161,10 @@ func isInfoNode(p map[string]any) bool {
 	if server == "127.0.0.1" || server == "0.0.0.0" || server == "localhost" || port == 1 {
 		return true
 	}
-	for _, kw := range infoNodeKeywords {
-		if strings.Contains(name, kw) {
-			return true
-		}
-	}
-	return false
+	return IsInfoNodeName(name)
 }
 
-// GenerateConfig builds /data/adb/ksu_proxy/runtime/mihomo.yaml with zero GeoIP/MMDB cold-boot dependency.
+// GenerateConfig builds /data/adb/ashflow/runtime/mihomo.yaml with zero GeoIP/MMDB cold-boot dependency.
 func GenerateConfig(cfg *config.Config, sysProxy *apps.SystemProxy) (string, error) {
 	var proxies []map[string]any
 	var subLoadErr error
@@ -361,6 +367,14 @@ func GenerateConfig(cfg *config.Config, sysProxy *apps.SystemProxy) (string, err
 				"+.miui.com",
 				"+.huawei.com",
 				"+.vivo.com.cn",
+				// Android / ROM captive-portal & CN connectivity probes (keep original IP on web-redir DIRECT)
+				"+.googleapis.cn",
+				"connect.rom.miui.com",
+				"connectivitycheck.platform.hicloud.com",
+				"wifi.vivo.com.cn",
+				"conn1.oppomobile.com",
+				"conn2.oppomobile.com",
+				"captive.apple.com",
 			},
 		},
 		"proxies":      proxies,
@@ -378,14 +392,7 @@ func GenerateConfig(cfg *config.Config, sysProxy *apps.SystemProxy) (string, err
 		return "", err
 	}
 	dst := RuntimeConfigPath()
-	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
-		return "", err
-	}
-	tmp := dst + ".tmp"
-	if err := os.WriteFile(tmp, out, 0o600); err != nil {
-		return "", err
-	}
-	if err := os.Rename(tmp, dst); err != nil {
+	if err := config.WriteFileAtomic(dst, out, 0o600); err != nil {
 		return "", err
 	}
 	return dst, nil
@@ -493,9 +500,6 @@ func MemoryEnv(profile string) (gogc string, memLimit string) {
 
 func Start(cfg *config.Config, sysProxy *apps.SystemProxy) error {
 	_ = Stop()
-	// 残留内核刚被杀时端口可能还没释放，等一等再拉新内核，
-	// 避免 17894 被占导致新内核起不来、回滚、watchdog 反复重启。
-	procs.WaitPortsFree([]int{config.RedirPort, config.WebRedirPort, config.ControllerPort, config.MixedPort}, 3*time.Second)
 
 	cfgPath, err := GenerateConfig(cfg, sysProxy)
 	if err != nil {
@@ -506,7 +510,8 @@ func Start(cfg *config.Config, sysProxy *apps.SystemProxy) error {
 		return fmt.Errorf("找不到 mihomo 二进制: %s", bin)
 	}
 
-	logFile, err := os.OpenFile(CoreLogPath(), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	// Use O_APPEND alongside O_TRUNC so subsequent in-place log truncation never creates NUL-byte holes.
+	logFile, err := os.OpenFile(CoreLogPath(), os.O_CREATE|os.O_WRONLY|os.O_TRUNC|os.O_APPEND, 0o600)
 	if err != nil {
 		return err
 	}
@@ -526,15 +531,19 @@ func Start(cfg *config.Config, sysProxy *apps.SystemProxy) error {
 	cmd.Stderr = logFile
 
 	if err := cmd.Start(); err != nil {
-		logFile.Close()
+		_ = logFile.Close()
 		return fmt.Errorf("启动 mihomo 失败: %w", err)
 	}
-	logFile.Close()
+	_ = logFile.Close()
 
 	pid := cmd.Process.Pid
 	EscapeCgroup(pid)
-	_ = os.WriteFile(CorePIDPath(), []byte(strconv.Itoa(pid)), 0o600)
-	_ = os.WriteFile(CoreStartTimePath(), []byte(strconv.FormatInt(time.Now().Unix(), 10)), 0o600)
+	if err := config.WriteFileAtomic(CorePIDPath(), []byte(strconv.Itoa(pid)), 0o600); err != nil {
+		_ = cmd.Process.Signal(syscall.SIGTERM)
+		go func() { _ = cmd.Wait() }()
+		return fmt.Errorf("写入 mihomo PID 失败: %w", err)
+	}
+	_ = config.WriteFileAtomic(CoreStartTimePath(), []byte(strconv.FormatInt(time.Now().Unix(), 10)), 0o600)
 	go func() { _ = cmd.Wait() }()
 
 	// Wait up to 5s for RedirPort + ControllerPort (and WebRedirPort if enabled)
@@ -550,10 +559,11 @@ func Start(cfg *config.Config, sysProxy *apps.SystemProxy) error {
 		}
 		time.Sleep(120 * time.Millisecond)
 	}
-	if !portListening(config.RedirPort) {
+	if !portListening(config.RedirPort) || !portListening(config.ControllerPort) || (needWebRedir && !portListening(config.WebRedirPort)) {
 		_ = Stop()
-		return errors.New("mihomo 透明代理监听端口 17894 未就绪，已自动回滚停止")
+		return errors.New("mihomo 监听端口未在超时内全部就绪，已自动回滚停止")
 	}
+	restoreSelectedNode(cfg)
 	return nil
 }
 
@@ -568,25 +578,71 @@ func restoreSelectedNode(cfg *config.Config) {
 }
 
 func Stop() error {
-	// 不只杀 pid 文件记录的那一个：软重启/热切换后可能残留多个 mihomo
-	// 实例并发抢 17894，按 cmdline 扫描全部清理。
-	targets := procs.MihomoPIDs()
-	if pid := ReadPID(); pid > 0 && isMihomoProcess(pid) {
-		found := false
-		for _, p := range targets {
-			if p == pid {
-				found = true
-				break
-			}
-		}
-		if !found {
-			targets = append(targets, pid)
-		}
+	pid := ReadPID()
+	if pid > 0 && isMihomoProcess(pid) {
+		killPIDGracefully(pid, 2*time.Second)
 	}
-	procs.KillPIDs(targets)
 	_ = os.Remove(CorePIDPath())
 	_ = os.Remove(CoreStartTimePath())
 	return nil
+}
+
+// KillAllResidual stops the PID in mihomo.pid AND scans /proc to terminate any orphan
+// mihomo processes belonging to ashflow (including processes launched from modules_update/ashflow
+// before a soft reboot). Returns the list of terminated PIDs.
+func KillAllResidual() []int {
+	seen := make(map[int]struct{})
+	var targets []int
+	if pid := ReadPID(); pid > 0 && isMihomoProcess(pid) {
+		seen[pid] = struct{}{}
+		targets = append(targets, pid)
+	}
+	if entries, err := os.ReadDir("/proc"); err == nil {
+		myPID := os.Getpid()
+		for _, e := range entries {
+			if !e.IsDir() {
+				continue
+			}
+			pid, err := strconv.Atoi(e.Name())
+			if err != nil || pid <= 0 || pid == myPID {
+				continue
+			}
+			if _, ok := seen[pid]; ok {
+				continue
+			}
+			raw, err := os.ReadFile(filepath.Join("/proc", e.Name(), "cmdline"))
+			if err != nil || len(raw) == 0 {
+				continue
+			}
+			cmd := strings.ReplaceAll(string(raw), "\x00", " ")
+			if strings.Contains(cmd, "mihomo") && (strings.Contains(cmd, "ashflow") || strings.Contains(cmd, "mihomo.yaml")) {
+				seen[pid] = struct{}{}
+				targets = append(targets, pid)
+			}
+		}
+	}
+	var killed []int
+	for _, pid := range targets {
+		killPIDGracefully(pid, 1500*time.Millisecond)
+		killed = append(killed, pid)
+	}
+	_ = os.Remove(CorePIDPath())
+	_ = os.Remove(CoreStartTimePath())
+	return killed
+}
+
+func killPIDGracefully(pid int, wait time.Duration) {
+	if proc, err := os.FindProcess(pid); err == nil {
+		_ = proc.Signal(syscall.SIGTERM)
+		deadline := time.Now().Add(wait)
+		for time.Now().Before(deadline) && pidAlive(pid) {
+			time.Sleep(80 * time.Millisecond)
+		}
+		if pidAlive(pid) {
+			_ = proc.Signal(syscall.SIGKILL)
+			time.Sleep(100 * time.Millisecond)
+		}
+	}
 }
 
 func isMihomoProcess(pid int) bool {
@@ -614,16 +670,15 @@ func ReadPID() int {
 
 func IsRunning() (bool, int) {
 	pid := ReadPID()
-	if pid > 0 && isMihomoProcess(pid) {
-		return true, pid
+	if pid <= 0 || !isMihomoProcess(pid) {
+		return false, 0
 	}
-	// pid 文件丢失/过期但内核还在跑时认领残留实例，避免 watchdog
-	// 误判未运行而反复重启、与残留实例抢端口。
-	if pids := procs.MihomoPIDs(); len(pids) > 0 {
-		_ = os.WriteFile(CorePIDPath(), []byte(strconv.Itoa(pids[0])), 0o600)
-		return true, pids[0]
-	}
-	return false, 0
+	return true, pid
+}
+
+// DNSListening reports whether mihomo's local DNS port (1053) is listening.
+func DNSListening() bool {
+	return udpPortListening(config.DNSPort)
 }
 
 func PortsHealthy(domainProxyActive bool) bool {
@@ -765,16 +820,28 @@ type controllerProxy struct {
 	} `json:"history"`
 }
 
+var (
+	ctrlTransport = &http.Transport{
+		Proxy:               nil, // Never route loopback controller calls through env HTTP_PROXY
+		MaxIdleConns:        16,
+		MaxIdleConnsPerHost: 16,
+		IdleConnTimeout:     30 * time.Second,
+		DialContext:         (&net.Dialer{Timeout: 2 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+	}
+	ctrlClient = &http.Client{Transport: ctrlTransport}
+)
+
 func ctrlRequest(secret, method, path string, body []byte, timeout time.Duration) ([]byte, int, error) {
 	if timeout <= 0 {
 		timeout = 4 * time.Second
 	}
-	client := &http.Client{Timeout: timeout}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
 	var r io.Reader
 	if body != nil {
 		r = bytes.NewReader(body)
 	}
-	req, err := http.NewRequest(method, fmt.Sprintf("http://127.0.0.1:%d%s", config.ControllerPort, path), r)
+	req, err := http.NewRequestWithContext(ctx, method, fmt.Sprintf("http://127.0.0.1:%d%s", config.ControllerPort, path), r)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -784,7 +851,7 @@ func ctrlRequest(secret, method, path string, body []byte, timeout time.Duration
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	resp, err := client.Do(req)
+	resp, err := ctrlClient.Do(req)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -888,26 +955,102 @@ func TestDelay(secret, node string, timeoutMs int) (int, error) {
 type delayCache struct {
 	TestedAt string         `json:"tested_at"`
 	Delays   map[string]int `json:"delays"`
+	Losses   map[string]int `json:"losses,omitempty"`
 }
 
+var delayCacheMu sync.Mutex
+
 func loadDelayCache() delayCache {
-	dc := delayCache{Delays: map[string]int{}}
+	delayCacheMu.Lock()
+	defer delayCacheMu.Unlock()
+	return loadDelayCacheLocked()
+}
+
+func loadDelayCacheLocked() delayCache {
+	dc := delayCache{Delays: map[string]int{}, Losses: map[string]int{}}
 	raw, err := os.ReadFile(DelayCachePath())
 	if err == nil {
 		_ = json.Unmarshal(raw, &dc)
 		if dc.Delays == nil {
 			dc.Delays = map[string]int{}
 		}
+		if dc.Losses == nil {
+			dc.Losses = map[string]int{}
+		}
 	}
 	return dc
 }
 
 func saveDelayCache(dc delayCache) {
+	delayCacheMu.Lock()
+	defer delayCacheMu.Unlock()
+	saveDelayCacheLocked(dc)
+}
+
+func saveDelayCacheLocked(dc delayCache) {
 	if b, err := json.Marshal(dc); err == nil {
-		tmp := DelayCachePath() + ".tmp"
-		if os.WriteFile(tmp, b, 0o600) == nil {
-			_ = os.Rename(tmp, DelayCachePath())
+		_ = config.WriteFileAtomic(DelayCachePath(), b, 0o600)
+	}
+}
+
+// UpdateDelayCache merges delay and packet loss measurements into the persisted cache safely.
+func UpdateDelayCache(delays map[string]int, losses map[string]int) {
+	delayCacheMu.Lock()
+	defer delayCacheMu.Unlock()
+	dc := loadDelayCacheLocked()
+	for k, v := range delays {
+		if v > 0 {
+			dc.Delays[k] = v
 		}
+	}
+	for k, v := range losses {
+		if v >= 0 && v <= 100 {
+			dc.Losses[k] = v
+		}
+	}
+	dc.TestedAt = time.Now().Format("15:04:05")
+	saveDelayCacheLocked(dc)
+}
+
+// ProbeResult summarizes multi-round delay and packet loss probing via mihomo's /proxies/{name}/delay API.
+type ProbeResult struct {
+	Name       string
+	AvgDelayMs int
+	LossPct    int
+	Success    int
+	Total      int
+}
+
+// ProbeNode runs multiple non-disruptive mihomo delay API probes to measure average latency and loss%.
+func ProbeNode(secret, name string, rounds int, timeoutMs int) ProbeResult {
+	if rounds <= 0 {
+		rounds = 3
+	}
+	if timeoutMs <= 0 {
+		timeoutMs = 3000
+	}
+	sum := 0
+	okCnt := 0
+	for i := 0; i < rounds; i++ {
+		if i > 0 {
+			time.Sleep(100 * time.Millisecond)
+		}
+		if d, err := TestDelay(secret, name, timeoutMs); err == nil && d > 0 {
+			sum += d
+			okCnt++
+		}
+	}
+	loss := ((rounds - okCnt) * 100) / rounds
+	avg := 0
+	if okCnt > 0 {
+		avg = sum / okCnt
+	}
+	return ProbeResult{
+		Name:       name,
+		AvgDelayMs: avg,
+		LossPct:    loss,
+		Success:    okCnt,
+		Total:      rounds,
 	}
 }
 
@@ -970,6 +1113,7 @@ func GetNodeList(secret string) *NodeListResult {
 			Name:    name,
 			Type:    p.Type,
 			Delay:   delay,
+			LossPct: dc.Losses[name],
 			Current: name == activeNow,
 		})
 	}

@@ -8,8 +8,8 @@ REPO_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ASSETS_DIR = os.environ.get("ASHFLOW_ASSETS", os.path.join(REPO_DIR, "assets"))
 DIST_DIR = os.path.join(REPO_DIR, "dist")
 STAGE_DIR = os.path.join(DIST_DIR, "stage")
-VERSION = "v2.3.2"
-VERSION_CODE = 20302
+VERSION = "v2.4.0"
+VERSION_CODE = 20400
 OUT_ZIP = os.environ.get(
     "ASHFLOW_OUT", os.path.join(REPO_DIR, "dist", f"FlowGate-{VERSION}-AshJuly.zip")
 )
@@ -73,8 +73,8 @@ def main() -> None:
         "module.prop",
         """id=ashflow
 name=FlowGate 分流代理
-version=v2.3.2
-versionCode=20302
+version=v2.4.0
+versionCode=20400
 author=AshJuly
 description=按应用与网站域名分流的透明代理：mihomo + TPROXY，支持订阅导入、域名自动分流，不占用系统 VPN 通道。
 """,
@@ -97,31 +97,11 @@ if [ ! -x "$BIN" ]; then
   exit 1
 fi
 
-# 软重启时旧 daemon/mihomo（setsid 脱离）可能残留，先按完整路径清理，
-# 避免新旧实例并发抢端口/重复加规则卡开机动画。daemon 自身也有单实例锁兜底。
-if command -v pkill >/dev/null 2>&1; then
-  pkill -f "$MODDIR/bin/flowgate service" 2>/dev/null
-  pkill -f "$MODDIR/bin/mihomo" 2>/dev/null
-  sleep 1
-  pkill -9 -f "$MODDIR/bin/flowgate service" 2>/dev/null
-  pkill -9 -f "$MODDIR/bin/mihomo" 2>/dev/null
-fi
-
 export GOGC=25
 export GOMEMLIMIT=12MiB
 
-# 后台等 sys.boot_completed=1 再拉起 daemon（最多 120s，不阻塞
-# late_start 返回）。软重启该属性恒为 1，主要靠 daemon 内的
-# system_server 稳定检测延后装规则，避免卡开机动画。
 if command -v setsid >/dev/null 2>&1; then
-  setsid sh -c '
-    i=0
-    while [ "$(getprop sys.boot_completed 2>/dev/null)" != "1" ] && [ "$i" -lt 60 ]; do
-      sleep 2
-      i=$((i + 1))
-    done
-    exec "$1" service
-  ' sh "$BIN" >>"$DATA_DIR/runtime/boot.log" 2>&1 </dev/null &
+  setsid "$BIN" service >>"$DATA_DIR/runtime/boot.log" 2>&1 </dev/null &
 else
   "$BIN" service >>"$DATA_DIR/runtime/boot.log" 2>&1 </dev/null &
 fi
@@ -134,7 +114,7 @@ fi
 SKIPUNZIP=0
 
 ui_print "****************************************"
-ui_print "  FlowGate 分流代理 v2.3.2"
+ui_print "  FlowGate 分流代理 v2.4.0"
 ui_print "  作者：AshJuly"
 ui_print "  Go 守护进程 + mihomo 内核"
 ui_print "****************************************"
@@ -164,23 +144,10 @@ if [ -d "/data/adb/modules/ksu_proxy" ] && [ ! -f "/data/adb/modules/ksu_proxy/d
 fi
 
 # 热更新：旧守护进程在运行时直接切换到新版本，无需重启
-OLD_PID="$(cat /data/adb/ashflow/runtime/daemon.pid 2>/dev/null)"
-if [ -n "$OLD_PID" ] && kill -0 "$OLD_PID" 2>/dev/null; then
+if [ -f /data/adb/ashflow/runtime/daemon.pid ] && kill -0 "$(cat /data/adb/ashflow/runtime/daemon.pid 2>/dev/null)" 2>/dev/null; then
   ui_print "- 检测到正在运行的旧版本，热切换到新版本..."
-  kill "$OLD_PID" 2>/dev/null
-  # 等旧进程真正退出（最多 5s）再启动新版，避免新旧并发抢端口
-  i=0
-  while kill -0 "$OLD_PID" 2>/dev/null && [ "$i" -lt 5 ]; do
-    sleep 1
-    i=$((i + 1))
-  done
-  kill -9 "$OLD_PID" 2>/dev/null
-  # 清理残留 mihomo 内核（新 daemon 启动时也会再清一遍兜底）
-  if command -v pkill >/dev/null 2>&1; then
-    pkill -f "/bin/mihomo" 2>/dev/null
-    sleep 1
-    pkill -9 -f "/bin/mihomo" 2>/dev/null
-  fi
+  kill "$(cat /data/adb/ashflow/runtime/daemon.pid)" 2>/dev/null
+  sleep 1
   export GOGC=25
   export GOMEMLIMIT=12MiB
   if command -v setsid >/dev/null 2>&1; then
@@ -205,20 +172,9 @@ MODDIR=${0%/*}
 DATA_DIR=/data/adb/ashflow
 BIN="$MODDIR/bin/flowgate"
 echo "重启 FlowGate 服务..."
-OLD_PID="$(cat "$DATA_DIR/runtime/daemon.pid" 2>/dev/null)"
-if [ -n "$OLD_PID" ] && kill -0 "$OLD_PID" 2>/dev/null; then
-  kill "$OLD_PID" 2>/dev/null
-  i=0
-  while kill -0 "$OLD_PID" 2>/dev/null && [ "$i" -lt 5 ]; do
-    sleep 1
-    i=$((i + 1))
-  done
-  kill -9 "$OLD_PID" 2>/dev/null
-fi
-if command -v pkill >/dev/null 2>&1; then
-  pkill -f "$MODDIR/bin/mihomo" 2>/dev/null
+if [ -f "$DATA_DIR/runtime/daemon.pid" ]; then
+  kill "$(cat "$DATA_DIR/runtime/daemon.pid")" 2>/dev/null
   sleep 1
-  pkill -9 -f "$MODDIR/bin/mihomo" 2>/dev/null
 fi
 export GOGC=25
 export GOMEMLIMIT=12MiB

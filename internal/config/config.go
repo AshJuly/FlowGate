@@ -17,7 +17,7 @@ const (
 
 	DefaultModuleID   = "ashflow"
 	DefaultModuleName = "FlowGate 分流代理"
-	DefaultVersion    = "2.3.2"
+	DefaultVersion    = "2.4.0"
 	DefaultAuthor     = "AshJuly"
 
 	MixedPort      = 17890
@@ -87,9 +87,13 @@ type Config struct {
 	MemoryProfile      string    `json:"memory_profile"` // "low", "balanced", "high"
 	UseSystemProxy     bool      `json:"use_system_proxy"`
 	BypassSystemProxy  bool      `json:"bypass_system_proxy"`
-	ActiveSubID        string    `json:"active_sub"`
-	SelectedNode       string    `json:"node"`
-	ControllerSecret   string    `json:"controller_secret"`
+	ActiveSubID           string    `json:"active_sub"`
+	SelectedNode          string    `json:"node"`
+	AutoSelectEnabled     bool      `json:"auto_select_enabled"`
+	AutoSelectIntervalMin int       `json:"auto_select_interval_min"`
+	AutoSelectThresholdMs int       `json:"auto_select_threshold_ms"`
+	PinCurrentNode        bool      `json:"pin_current_node"`
+	ControllerSecret      string    `json:"controller_secret"`
 	PanelEnabled       bool      `json:"panel_enabled"`
 	PanelBind          string    `json:"panel_bind"`
 	PanelPort          int       `json:"panel_port"`
@@ -185,10 +189,14 @@ func DefaultConfig() *Config {
 		IPv6:               false,
 		DNSIntercept:       true,
 		MemoryProfile:      "balanced",
-		UseSystemProxy:     false,
-		BypassSystemProxy:  true,
-		SelectedNode:       "自动选择",
-		ControllerSecret:   RandomHex(16),
+		UseSystemProxy:        false,
+		BypassSystemProxy:     true,
+		SelectedNode:          "自动选择",
+		AutoSelectEnabled:     true,
+		AutoSelectIntervalMin: 5,
+		AutoSelectThresholdMs: 800,
+		PinCurrentNode:        false,
+		ControllerSecret:      RandomHex(16),
 		PanelEnabled:       true,
 		PanelBind:          "0.0.0.0",
 		PanelPort:          DefaultPanel,
@@ -235,6 +243,18 @@ func Normalize(c *Config) {
 	case "low", "balanced", "high":
 	default:
 		c.MemoryProfile = "balanced"
+	}
+	if c.AutoSelectIntervalMin <= 0 {
+		c.AutoSelectIntervalMin = 5
+	} else if c.AutoSelectIntervalMin > 60 {
+		c.AutoSelectIntervalMin = 60
+	}
+	if c.AutoSelectThresholdMs <= 0 {
+		c.AutoSelectThresholdMs = 800
+	} else if c.AutoSelectThresholdMs < 100 {
+		c.AutoSelectThresholdMs = 100
+	} else if c.AutoSelectThresholdMs > 5000 {
+		c.AutoSelectThresholdMs = 5000
 	}
 
 	seen := make(map[string]struct{}, len(c.SelectedPackages))
@@ -300,11 +320,12 @@ func Load() (*Config, error) {
 	}
 
 	var compat struct {
-		ActiveSubID  string       `json:"active_sub_id"`
-		SelectedNode string       `json:"selected_node"`
-		DNSIntercept *bool        `json:"dns_intercept"`
-		Panel        *PanelConfig `json:"panel"`
-		PanelEnabled *bool        `json:"panel_enabled"`
+		ActiveSubID       string       `json:"active_sub_id"`
+		SelectedNode      string       `json:"selected_node"`
+		DNSIntercept      *bool        `json:"dns_intercept"`
+		AutoSelectEnabled *bool        `json:"auto_select_enabled"`
+		Panel             *PanelConfig `json:"panel"`
+		PanelEnabled      *bool        `json:"panel_enabled"`
 	}
 	if err := json.Unmarshal(raw, &compat); err == nil {
 		if cfg.ActiveSubID == "" && compat.ActiveSubID != "" {
@@ -315,6 +336,9 @@ func Load() (*Config, error) {
 		}
 		if compat.DNSIntercept == nil {
 			cfg.DNSIntercept = true
+		}
+		if compat.AutoSelectEnabled == nil {
+			cfg.AutoSelectEnabled = true
 		}
 		if compat.Panel != nil && compat.PanelEnabled == nil {
 			cfg.PanelEnabled = compat.Panel.Enabled
@@ -353,6 +377,45 @@ func Load() (*Config, error) {
 	return cfg, nil
 }
 
+// WriteFileAtomic writes data to a unique temp file in the same directory,
+// fsyncs it, and atomically renames it into place.
+func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(dir, ".tmp-*")
+	if err != nil {
+		return err
+	}
+	tmpPath := f.Name()
+	cleanup := func() { _ = os.Remove(tmpPath) }
+	if err := f.Chmod(perm); err != nil {
+		_ = f.Close()
+		cleanup()
+		return err
+	}
+	if _, err := f.Write(data); err != nil {
+		_ = f.Close()
+		cleanup()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		cleanup()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		cleanup()
+		return err
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		cleanup()
+		return err
+	}
+	return nil
+}
+
 func Save(cfg *Config) error {
 	if err := EnsureDirs(); err != nil {
 		return err
@@ -363,12 +426,7 @@ func Save(cfg *Config) error {
 		return err
 	}
 	data = append(data, '\n')
-	path := ConfigPath()
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return WriteFileAtomic(ConfigPath(), data, 0o600)
 }
 
 func ReadModuleMeta(moduleDir string) ModuleMeta {

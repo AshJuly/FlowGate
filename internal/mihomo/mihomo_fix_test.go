@@ -1,6 +1,7 @@
 package mihomo
 
 import (
+	"os"
 	"strings"
 	"testing"
 
@@ -33,5 +34,42 @@ func TestGenerateConfigRefusesDirectOnly(t *testing.T) {
 	}
 	if path == "" {
 		t.Fatal("expected config path")
+	}
+}
+
+func TestParseConnectionsSummary(t *testing.T) {
+	raw := []byte(`{"uploadTotal":12345,"downloadTotal":67890,"connections":[{"id":"1"},{"id":"2"},{"id":"3"}]}`)
+	ts, err := parseConnectionsSummary(raw)
+	if err != nil {
+		t.Fatalf("parseConnectionsSummary failed: %v", err)
+	}
+	if ts.Connections != 3 || ts.UploadTotal != 12345 || ts.DownloadTotal != 67890 {
+		t.Fatalf("unexpected TrafficStats: %+v", ts)
+	}
+}
+
+func TestSnifferSkipsGoogleapisCNProbe(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("ASHFLOW_DATA_DIR", tmp)
+	t.Setenv("ASHFLOW_MODULE_DIR", tmp)
+
+	cfg := config.DefaultConfig()
+	cfg.Enabled = true
+	cfg.UseSystemProxy = true
+	cfg.DomainProxyEnabled = true
+	path, err := GenerateConfig(cfg, &apps.SystemProxy{Host: "192.168.1.10", Port: 7890})
+	if err != nil {
+		t.Fatalf("GenerateConfig failed: %v", err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read config failed: %v", err)
+	}
+	text := string(raw)
+	if !strings.Contains(text, "+.googleapis.cn") {
+		t.Fatalf("expected +.googleapis.cn in sniffer skip-domain:\n%s", text)
+	}
+	if strings.Contains(text, "DOMAIN-SUFFIX,googleapis.cn,") {
+		t.Fatalf("googleapis.cn must stay DIRECT in web-domains, not proxied:\n%s", text)
 	}
 }

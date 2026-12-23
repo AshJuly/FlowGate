@@ -11,10 +11,14 @@ import (
 	"syscall"
 )
 
-func configureProcAttr(cmd *exec.Cmd) {
+func ConfigureDetachedProc(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		Setsid: true,
 	}
+}
+
+func configureProcAttr(cmd *exec.Cmd) {
+	ConfigureDetachedProc(cmd)
 }
 
 // EscapeCgroup moves pid out of any Android app cgroup (e.g. SukiSU Nova's uid_10xxx
@@ -22,12 +26,6 @@ func configureProcAttr(cmd *exec.Cmd) {
 // into the root cgroup and protects it from LMKD.
 func EscapeCgroup(pid int) {
 	if pid <= 0 {
-		return
-	}
-	// 已不在 app cgroup 时不重复写 cgroup.procs（watchdog 每 45s 会调一次，
-	// 重复写既无意义又可能触发 OEM freezer 的异常路径）；仅保 oom 保护。
-	if !IsInAppCgroup(pid) {
-		_ = os.WriteFile(fmt.Sprintf("/proc/%d/oom_score_adj", pid), []byte("-900"), 0o644)
 		return
 	}
 	pidBytes := []byte(strconv.Itoa(pid))
@@ -49,8 +47,9 @@ func EscapeCgroup(pid int) {
 	_ = os.WriteFile(fmt.Sprintf("/proc/%d/oom_score_adj", pid), []byte("-900"), 0o644)
 }
 
-// IsInAppCgroup reports whether pid is still trapped inside an Android app uid_ cgroup
-// (which can be frozen by OEM freezer like ColorOS HANS).
+// IsInAppCgroup reports whether pid is trapped inside an Android app uid_ cgroup
+// or a non-root freezer cgroup (e.g. ColorOS HANS). Root cgroup lines like "2:freezer:/"
+// must NOT be treated as trapped.
 func IsInAppCgroup(pid int) bool {
 	if pid <= 0 {
 		return false
@@ -59,12 +58,24 @@ func IsInAppCgroup(pid int) bool {
 	if err != nil {
 		return false
 	}
-	// 只看每行第三段的 cgroup 路径。注意不能匹配 "freezer" 字样：它出现在
-	// 层级名里（如 "5:freezer:/"），逃逸成功后依然存在，会导致 watchdog
-	// 每轮都误判“还在 app cgroup”并刷屏 escaping 日志。
-	for _, line := range strings.Split(string(b), "\n") {
+	return isTrappedCgroupContent(string(b))
+}
+
+func isTrappedCgroupContent(content string) bool {
+	for _, line := range strings.Split(content, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
 		parts := strings.SplitN(line, ":", 3)
-		if len(parts) == 3 && strings.Contains(parts[2], "/uid_") {
+		if len(parts) != 3 {
+			continue
+		}
+		ctrl, cgPath := parts[1], parts[2]
+		if strings.Contains(cgPath, "/uid_") {
+			return true
+		}
+		if strings.Contains(ctrl, "freezer") && cgPath != "" && cgPath != "/" {
 			return true
 		}
 	}

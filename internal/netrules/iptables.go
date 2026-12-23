@@ -12,6 +12,7 @@ import (
 
 	"flowgate/internal/apps"
 	"flowgate/internal/config"
+	"flowgate/internal/logx"
 )
 
 const (
@@ -163,13 +164,21 @@ func hasIP6TProxy() bool {
 	return err == nil
 }
 
+// ErrSystemNotReady is returned by Apply when Android boot_completed / system_server is not ready yet.
+var ErrSystemNotReady = errors.New("系统尚未完成启动（boot_completed / system_server 未就绪），保持 fail-open 暂不下发规则")
+
 // Apply installs transparent proxy rules atomically (via iptables-restore --noflush with per-rule fallback).
 // 任一步失败都返回错误，调用方据此撤规则 fail-open，不留半套规则静默泄漏。
+// 开机/软重启保护：boot_completed=1 且 system_server 就绪前绝不下发规则，仅做 fail-open 清理。
 func Apply(cfg *config.Config, uids []int, sysProxy *apps.SystemProxy) error {
 	Clear()
 
 	if !cfg.Enabled {
 		return nil
+	}
+	if !config.IsSystemReady() {
+		logx.Warn("netrules", "boot_completed 或 system_server 未就绪，已 fail-open 清理残留规则并拒绝下发新规则")
+		return ErrSystemNotReady
 	}
 	domActive := cfg.DomainProxyEnabled && len(cfg.DomainRules) > 0
 	if len(uids) == 0 && !domActive {
@@ -201,7 +210,7 @@ func Apply(cfg *config.Config, uids []int, sysProxy *apps.SystemProxy) error {
 	tproxy6 := cfg.IPv6 && hasNat6 && len(uids) > 0 && hasIP6TProxy()
 	if cfg.IPv6 && hasNat6 && len(uids) > 0 && !tproxy6 {
 		// 无法 TPROXY 时 payload 改为 icmp6-no-route 阻断已选应用 IPv6 UDP，防直连泄漏。
-		fmt.Println("[netrules] 内核不支持 IPv6 TPROXY，已选应用 IPv6 UDP 改为 icmp6-no-route 阻断")
+		logx.Warn("netrules", "内核不支持 IPv6 TPROXY，已选应用 IPv6 UDP 改为 icmp6-no-route 阻断")
 	}
 	if tproxy6 {
 		if _, err := run("ip", "-6", "rule", "add", "fwmark", config.FwMark, "lookup", config.RouteTable, "pref", "100"); err != nil {
@@ -416,6 +425,9 @@ func buildIPv6RestorePayload(cfg *config.Config, uids []int, hasNat6, tproxy6 bo
 			fmt.Fprintf(&b, ":%s - [0:0]\n", ChainBLOCK6)
 			fmt.Fprintf(&b, "-A %s -m mark --mark %s -j RETURN\n", ChainBLOCK6, config.FwMark)
 			fmt.Fprintf(&b, "-A %s -m owner --uid-owner 0 -j RETURN\n", ChainBLOCK6)
+			for _, cidr := range bypassCIDRsV6 {
+				fmt.Fprintf(&b, "-A %s -d %s -j RETURN\n", ChainBLOCK6, cidr)
+			}
 			for _, uid := range uids {
 				// QUIC 快速回退到 TCP；无 TPROXY 时其余 UDP 全部阻断防泄漏
 				// （53 仅在关闭 DNS 拦截时放行，123 NTP 放行）。
@@ -541,12 +553,95 @@ func runRestore(bin, payload string) error {
 	return nil
 }
 
-// IsApplied 检查 NAT 跳转已挂载，且 mangle 链存在时其 OUTPUT 跳转也已挂载。
+// RuleHealth captures detailed iptables/TPROXY/DNS rule verification state for watchdog self-checks.
+type RuleHealth struct {
+	NATOK         bool
+	MangleOutOK   bool
+	ManglePreOK   bool
+	FilterOK      bool
+	PolicyRouteOK bool
+	DNSRuleOK     bool
+	IPv6OK        bool
+	Missing       []string
+}
+
+func (h RuleHealth) AllOK() bool {
+	return len(h.Missing) == 0
+}
+
+// CheckHealth performs a full self-check of iptables, TPROXY mangle/PREROUTING, policy routes,
+// DNS 53 interception, and IPv6 fallback chains for the active configuration.
+func CheckHealth(cfg *config.Config, hasUIDs bool) RuleHealth {
+	h := RuleHealth{
+		NATOK:         true,
+		MangleOutOK:   true,
+		ManglePreOK:   true,
+		FilterOK:      true,
+		PolicyRouteOK: true,
+		DNSRuleOK:     true,
+		IPv6OK:        true,
+	}
+	domActive := cfg.DomainProxyEnabled && len(cfg.DomainRules) > 0
+	if !hasUIDs && !domActive {
+		return h
+	}
+	if !chainJumped("iptables", "nat", "OUTPUT", ChainNAT) {
+		h.NATOK = false
+		h.Missing = append(h.Missing, "IPv4 NAT OUTPUT")
+	}
+	if hasUIDs {
+		if !chainJumped("iptables", "mangle", "OUTPUT", ChainOUT) {
+			h.MangleOutOK = false
+			h.Missing = append(h.Missing, "IPv4 mangle OUTPUT")
+		}
+		if !chainJumped("iptables", "mangle", "PREROUTING", ChainPRE) {
+			h.ManglePreOK = false
+			h.Missing = append(h.Missing, "IPv4 TPROXY PREROUTING")
+		}
+		if !chainJumped("iptables", "filter", "OUTPUT", ChainFLT) {
+			h.FilterOK = false
+			h.Missing = append(h.Missing, "IPv4 filter OUTPUT")
+		}
+		if !PolicyRouteHealthy(true) {
+			h.PolicyRouteOK = false
+			h.Missing = append(h.Missing, "策略路由 table "+config.RouteTable)
+		}
+		if cfg.DNSIntercept && !DNSInterceptApplied() {
+			h.DNSRuleOK = false
+			h.Missing = append(h.Missing, "DNS 53 劫持规则")
+		}
+		if !chainJumped("ip6tables", "filter", "OUTPUT", ChainBLOCK6) {
+			h.IPv6OK = false
+			h.Missing = append(h.Missing, "IPv6 filter "+ChainBLOCK6)
+		}
+	}
+	if domActive && !(cfg.IPv6 && HasIP6TableNat()) {
+		if !chainJumped("ip6tables", "filter", "OUTPUT", ChainWEB6FLT) {
+			h.IPv6OK = false
+			h.Missing = append(h.Missing, "IPv6 web fallback "+ChainWEB6FLT)
+		}
+	}
+	return h
+}
+
+// DNSInterceptApplied verifies that ASH_FLW_NAT actively redirects port 53 to local DNS port.
+func DNSInterceptApplied() bool {
+	out, err := run("iptables", "-w", "-t", "nat", "-S", ChainNAT)
+	if err != nil {
+		return false
+	}
+	return strings.Contains(out, "--dport 53") && strings.Contains(out, fmt.Sprintf("--to-ports %d", config.DNSPort))
+}
+
+// IsApplied 检查 NAT 跳转已挂载，且 mangle/filter 链存在时其 OUTPUT/PREROUTING 跳转也已挂载。
 func IsApplied() bool {
 	if !chainJumped("iptables", "nat", "OUTPUT", ChainNAT) {
 		return false
 	}
 	if chainExists("iptables", "mangle", ChainOUT) && !chainJumped("iptables", "mangle", "OUTPUT", ChainOUT) {
+		return false
+	}
+	if chainExists("iptables", "mangle", ChainPRE) && !chainJumped("iptables", "mangle", "PREROUTING", ChainPRE) {
 		return false
 	}
 	if chainExists("iptables", "filter", ChainFLT) && !chainJumped("iptables", "filter", "OUTPUT", ChainFLT) {
@@ -573,10 +668,14 @@ func PolicyRouteHealthy(needUIDRoute bool) bool {
 		return true
 	}
 	out, err := run("ip", "rule", "show")
+	if err != nil || !strings.Contains(out, config.RouteTable) {
+		return false
+	}
+	routeOut, err := run("ip", "route", "show", "table", config.RouteTable)
 	if err != nil {
 		return false
 	}
-	return strings.Contains(out, config.RouteTable)
+	return strings.Contains(routeOut, "local") && strings.Contains(routeOut, "lo")
 }
 
 func DumpRules() string {

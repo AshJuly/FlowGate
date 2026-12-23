@@ -2,6 +2,8 @@ package api
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -102,5 +104,103 @@ proxies:
 	b, _ := json.Marshal(expRes)
 	if !strings.Contains(string(b), "ashflow_backup") || !strings.Contains(string(b), "TestSub") {
 		t.Fatalf("export missing expected payload: %s", string(b))
+	}
+}
+
+func TestTrafficAndSubRefreshErrorPersistence(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("ASHFLOW_DATA_DIR", tmp)
+	t.Setenv("ASHFLOW_MODULE_DIR", tmp)
+
+	trRaw, err := Dispatch("traffic", nil)
+	if err != nil {
+		t.Fatalf("traffic dispatch failed: %v", err)
+	}
+	trMap := trRaw.(map[string]any)
+	if trMap["core_running"] != false {
+		t.Fatalf("expected core_running=false, got %v", trMap["core_running"])
+	}
+
+	failNext := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if failNext {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		w.Header().Set("Subscription-Userinfo", "upload=100; download=200; total=1000; expire=1800000000")
+		_, _ = w.Write([]byte("proxies:\n  - name: JP-01\n    type: ss\n    server: jp.example.com\n    port: 443\n    cipher: aes-256-gcm\n    password: p\n"))
+	}))
+	defer srv.Close()
+
+	impPayload, _ := json.Marshal(map[string]any{"url": srv.URL, "name": "MockSub"})
+	impRes, err := Dispatch("sub_import", impPayload)
+	if err != nil {
+		t.Fatalf("sub_import failed: %v", err)
+	}
+	subMeta := impRes.(map[string]any)["sub"].(config.SubMeta)
+
+	failNext = true
+	refPayload, _ := json.Marshal(map[string]any{"id": subMeta.ID})
+	if _, err := Dispatch("sub_refresh", refPayload); err == nil || !strings.Contains(err.Error(), "403") {
+		t.Fatalf("expected 403 error on refresh, got %v", err)
+	}
+
+	subsRes, err := Dispatch("subs", nil)
+	if err != nil {
+		t.Fatalf("subs failed: %v", err)
+	}
+	subs := subsRes.(map[string]any)["subs"].([]config.SubMeta)
+	if len(subs) != 1 || !strings.Contains(subs[0].LastError, "403") || subs[0].LastErrorAt == "" {
+		t.Fatalf("expected persisted last_error, got %+v", subs)
+	}
+
+	failNext = false
+	if _, err := Dispatch("sub_refresh", refPayload); err != nil {
+		t.Fatalf("expected second refresh to succeed, got %v", err)
+	}
+	subsRes2, _ := Dispatch("subs", nil)
+	subs2 := subsRes2.(map[string]any)["subs"].([]config.SubMeta)
+	if subs2[0].LastError != "" || !strings.Contains(subs2[0].UserInfo, "total=1000") {
+		t.Fatalf("expected cleared last_error and updated userinfo, got %+v", subs2[0])
+	}
+}
+
+func TestAutoSelectConfigAndStructuredLogsAPI(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("ASHFLOW_DATA_DIR", tmp)
+	t.Setenv("ASHFLOW_MODULE_DIR", tmp)
+
+	// Configure auto-select parameters and pin switch
+	payload := []byte(`{"auto_select_enabled":true,"auto_select_interval_min":10,"auto_select_threshold_ms":600,"pin_current_node":true}`)
+	stRaw, err := Dispatch("config_set", payload)
+	if err != nil {
+		t.Fatalf("config_set failed: %v", err)
+	}
+	st := stRaw.(*StatusResponse)
+	if !st.AutoSelectEnabled || st.AutoSelectIntervalMin != 10 || st.AutoSelectThresholdMs != 600 || !st.PinCurrentNode {
+		t.Fatalf("unexpected auto-select config in status: %+v", st)
+	}
+
+	// Dismiss notice action
+	SaveAutoSelectState(AutoSelectStatus{Notice: "已自动切换到 SG-01（原节点劣化）"})
+	disRaw, err := Dispatch("auto_select_dismiss", nil)
+	if err != nil {
+		t.Fatalf("auto_select_dismiss failed: %v", err)
+	}
+	dis := disRaw.(AutoSelectStatus)
+	if !dis.NoticeDismissed {
+		t.Fatalf("expected NoticeDismissed=true, got %+v", dis)
+	}
+
+	// Structured logs endpoint
+	_ = os.WriteFile(BootLogPath(), []byte(`{"time":"2026-12-23T16:00:00+08:00","level":"WARN","component":"watchdog","msg":"rule check"}`+"\n"), 0o600)
+	logRaw, err := Dispatch("logs", []byte(`{"source":"daemon","lines":20}`))
+	if err != nil {
+		t.Fatalf("logs daemon failed: %v", err)
+	}
+	logMap := logRaw.(map[string]any)
+	entriesBytes, _ := json.Marshal(logMap["entries"])
+	if !strings.Contains(string(entriesBytes), `"level":"warn"`) {
+		t.Fatalf("expected structured warn entry, got %s", string(entriesBytes))
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -113,15 +114,18 @@ func FetchURL(rawURL string, localProxyPort int) (*FetchResult, error) {
 	var triedRoutes []string
 	for _, rt := range routes {
 		triedRoutes = append(triedRoutes, rt.label)
+		tr := &http.Transport{
+			Proxy:               rt.proxy,
+			TLSClientConfig:     &tls.Config{RootCAs: rootCAs},
+			DialContext:         (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 15 * time.Second}).DialContext,
+			TLSHandshakeTimeout: 10 * time.Second,
+			DisableKeepAlives:   true,
+		}
+		client := &http.Client{
+			Transport: tr,
+			Timeout:   22 * time.Second,
+		}
 		for _, ua := range userAgents {
-			tr := &http.Transport{
-				Proxy:           rt.proxy,
-				TLSClientConfig: &tls.Config{RootCAs: rootCAs},
-			}
-			client := &http.Client{
-				Transport: tr,
-				Timeout:   22 * time.Second,
-			}
 			req, err := http.NewRequest(http.MethodGet, target, nil)
 			if err != nil {
 				lastErr = err
@@ -136,7 +140,7 @@ func FetchURL(rawURL string, localProxyPort int) (*FetchResult, error) {
 				break // 网络层错误换 UA 无意义，换下一条路由
 			}
 			body, readErr := io.ReadAll(io.LimitReader(resp.Body, maxSubBytes+1))
-			resp.Body.Close()
+			_ = resp.Body.Close()
 			if readErr != nil {
 				lastErr = readErr
 				break
@@ -150,8 +154,10 @@ func FetchURL(rawURL string, localProxyPort int) (*FetchResult, error) {
 				continue
 			}
 			if len(body) > maxSubBytes {
+				tr.CloseIdleConnections()
 				return nil, fmt.Errorf("订阅内容超过 16MB 上限，已拒绝（避免静默截断导致节点丢失）")
 			}
+			tr.CloseIdleConnections()
 			return &FetchResult{
 				Content:       body,
 				StatusCode:    resp.StatusCode,
@@ -162,6 +168,7 @@ func FetchURL(rawURL string, localProxyPort int) (*FetchResult, error) {
 				Route:         rt.label,
 			}, nil
 		}
+		tr.CloseIdleConnections()
 	}
 	if lastErr == nil {
 		lastErr = errors.New("订阅请求失败")
@@ -424,8 +431,8 @@ func parseSS(raw string) (map[string]any, error) {
 		return nil, err
 	}
 	port, err := strconv.Atoi(u.Port())
-	if err != nil || port <= 0 {
-		return nil, errors.New("invalid ss port")
+	if err != nil || port <= 0 || port > 65535 || u.Hostname() == "" {
+		return nil, errors.New("invalid ss host or port")
 	}
 	if name == "" {
 		name = fmt.Sprintf("SS-%s:%d", u.Hostname(), port)
@@ -475,8 +482,8 @@ func parseSSR(raw string) (map[string]any, error) {
 		return nil, errors.New("invalid ssr fields")
 	}
 	port, err := strconv.Atoi(cols[1])
-	if err != nil || port <= 0 {
-		return nil, errors.New("invalid ssr port")
+	if err != nil || port <= 0 || port > 65535 || strings.TrimSpace(cols[0]) == "" {
+		return nil, errors.New("invalid ssr host or port")
 	}
 	pw, _ := tryDecodeBase64(cols[5])
 	if pw == "" {
@@ -523,8 +530,8 @@ func parseVMess(raw string) (map[string]any, error) {
 		return ""
 	}
 	port, err := strconv.Atoi(str("port"))
-	if err != nil || port <= 0 {
-		return nil, errors.New("invalid vmess port")
+	if err != nil || port <= 0 || port > 65535 || strings.TrimSpace(str("add")) == "" {
+		return nil, errors.New("invalid vmess host or port")
 	}
 	aid, _ := strconv.Atoi(str("aid"))
 	name := strings.TrimSpace(str("ps"))
@@ -579,8 +586,11 @@ func parseVLESS(raw string) (map[string]any, error) {
 		return nil, err
 	}
 	port, err := strconv.Atoi(u.Port())
-	if err != nil || port <= 0 {
-		return nil, errors.New("invalid vless port")
+	if err != nil || port <= 0 || port > 65535 || u.Hostname() == "" {
+		return nil, errors.New("invalid vless host or port")
+	}
+	if u.User == nil || u.User.Username() == "" {
+		return nil, errors.New("missing vless uuid")
 	}
 	q := u.Query()
 	name, _ := url.QueryUnescape(u.Fragment)
@@ -646,8 +656,11 @@ func parseTrojan(raw string) (map[string]any, error) {
 		return nil, err
 	}
 	port, err := strconv.Atoi(u.Port())
-	if err != nil || port <= 0 {
-		return nil, errors.New("invalid trojan port")
+	if err != nil || port <= 0 || port > 65535 || u.Hostname() == "" {
+		return nil, errors.New("invalid trojan host or port")
+	}
+	if u.User == nil || u.User.Username() == "" {
+		return nil, errors.New("missing trojan password")
 	}
 	q := u.Query()
 	name, _ := url.QueryUnescape(u.Fragment)
@@ -692,8 +705,14 @@ func parseHysteria2(raw string) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if u.Hostname() == "" {
+		return nil, errors.New("invalid hysteria2 host")
+	}
+	if u.User == nil || u.User.Username() == "" {
+		return nil, errors.New("missing hysteria2 password")
+	}
 	port, err := strconv.Atoi(u.Port())
-	if err != nil || port <= 0 {
+	if err != nil || port <= 0 || port > 65535 {
 		port = 443
 	}
 	q := u.Query()
@@ -732,8 +751,11 @@ func parseTUIC(raw string) (map[string]any, error) {
 		return nil, err
 	}
 	port, err := strconv.Atoi(u.Port())
-	if err != nil || port <= 0 {
-		return nil, errors.New("invalid tuic port")
+	if err != nil || port <= 0 || port > 65535 || u.Hostname() == "" {
+		return nil, errors.New("invalid tuic host or port")
+	}
+	if u.User == nil || u.User.Username() == "" {
+		return nil, errors.New("missing tuic uuid")
 	}
 	q := u.Query()
 	pw, _ := u.User.Password()
@@ -767,8 +789,14 @@ func parseAnyTLS(raw string) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if u.Hostname() == "" {
+		return nil, errors.New("invalid anytls host")
+	}
+	if u.User == nil || u.User.Username() == "" {
+		return nil, errors.New("missing anytls password")
+	}
 	port, err := strconv.Atoi(u.Port())
-	if err != nil || port <= 0 {
+	if err != nil || port <= 0 || port > 65535 {
 		port = 443
 	}
 	q := u.Query()
@@ -799,8 +827,8 @@ func parseSocks(raw string) (map[string]any, error) {
 		return nil, err
 	}
 	port, err := strconv.Atoi(u.Port())
-	if err != nil || port <= 0 {
-		return nil, errors.New("invalid socks port")
+	if err != nil || port <= 0 || port > 65535 || u.Hostname() == "" {
+		return nil, errors.New("invalid socks host or port")
 	}
 	name, _ := url.QueryUnescape(u.Fragment)
 	if strings.TrimSpace(name) == "" {
@@ -830,14 +858,7 @@ func SaveNormalizedProxies(dstPath string, proxies []map[string]any) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(dstPath), 0o700); err != nil {
-		return err
-	}
-	tmp := dstPath + ".tmp"
-	if err := os.WriteFile(tmp, out, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, dstPath)
+	return config.WriteFileAtomic(dstPath, out, 0o600)
 }
 
 func LoadNormalizedProxies(path string) ([]map[string]any, error) {

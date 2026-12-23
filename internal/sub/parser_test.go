@@ -2,6 +2,8 @@ package sub
 
 import (
 	"encoding/base64"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -67,5 +69,62 @@ func TestResolveDeepLink(t *testing.T) {
 	got := ResolveDeepLink("clash://install-config?url=https%3A%2F%2Fexample.com%2Fsub.yaml")
 	if got != "https://example.com/sub.yaml" {
 		t.Fatalf("unexpected resolved URL: %s", got)
+	}
+}
+
+func TestFetchURLUserInfoAndErrors(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/err" {
+			http.Error(w, "denied", http.StatusForbidden)
+			return
+		}
+		w.Header().Set("Subscription-Userinfo", "upload=10; download=20; total=100; expire=1900000000")
+		w.Header().Set("Content-Disposition", `attachment; filename*=UTF-8''%E6%9C%BA%E5%9C%BA%E8%AE%A2%E9%98%85.yaml`)
+		_, _ = w.Write([]byte("proxies:\n  - name: SG-01\n    type: ss\n    server: 1.1.1.1\n    port: 443\n    cipher: aes-256-gcm\n    password: x\n"))
+	}))
+	defer srv.Close()
+
+	res, err := FetchURL(srv.URL+"/ok", 0)
+	if err != nil {
+		t.Fatalf("FetchURL ok failed: %v", err)
+	}
+	if res.SuggestedName != "机场订阅" || !strings.Contains(res.UserInfo, "total=100") {
+		t.Fatalf("unexpected FetchResult: %+v", res)
+	}
+
+	if _, err := FetchURL(srv.URL+"/err", 0); err == nil || !strings.Contains(err.Error(), "403") {
+		t.Fatalf("expected explicit 403 error, got %v", err)
+	}
+}
+
+func TestParseMalformedURIsNoPanicAndBase64Clash(t *testing.T) {
+	// Malformed share URIs missing userinfo, host, or valid port must NOT panic and must be skipped.
+	malformed := strings.Join([]string{
+		"vless://example.com:443#NoUUID",
+		"trojan://example.com:443#NoPass",
+		"hy2://example.com:443#NoPass",
+		"tuic://example.com:443#NoUUID",
+		"anytls://example.com:443#NoPass",
+		"trojan://pass@:443#EmptyHost",
+		"vless://uuid@example.com:99999#BadPort",
+		"socks5://user:pass@ok.example.com:1080#ValidSocks",
+	}, "\n")
+	res, err := ParseContent([]byte(malformed))
+	if err != nil {
+		t.Fatalf("expected valid socks5 line to parse alongside malformed lines: %v", err)
+	}
+	if len(res.Proxies) != 1 || res.Proxies[0]["name"] != "ValidSocks" || res.Proxies[0]["username"] != "user" {
+		t.Fatalf("unexpected proxies: %+v", res.Proxies)
+	}
+	if len(res.Warnings) == 0 || !strings.Contains(res.Warnings[0], "7") {
+		t.Fatalf("expected warning mentioning 7 skipped malformed lines, got %v", res.Warnings)
+	}
+
+	// Base64-encoded Clash YAML
+	clashYAML := "proxies:\n  - name: B64-HK\n    type: ss\n    server: hk.example.com\n    port: 443\n    cipher: aes-256-gcm\n    password: p\n"
+	b64Clash := base64.StdEncoding.EncodeToString([]byte(clashYAML))
+	res2, err := ParseContent([]byte(b64Clash))
+	if err != nil || res2.Format != "base64-clash" || len(res2.Proxies) != 1 {
+		t.Fatalf("expected base64-clash parse, got res=%+v err=%v", res2, err)
 	}
 }
