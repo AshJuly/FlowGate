@@ -100,6 +100,175 @@ var (
 		"流量已用",
 		"过期时间",
 	}
+
+	// Overseas / GFW-poisoned domains resolved via proxy DoH (nameserver-policy) while
+	// domestic apps (WeChat/QQ/Taobao/OEM/.cn) keep fast local domestic DoH with zero proxy detour.
+	overseasDNSDomains = []string{
+		// Google / Play / YouTube / Gmail / GMS / Android / Firebase / Chrome
+		"google.com",
+		"google.com.hk",
+		"google.com.tw",
+		"google.co.jp",
+		"google.co.uk",
+		"google.co.kr",
+		"google.de",
+		"google.sg",
+		"google.com.sg",
+		"google.ca",
+		"google.com.au",
+		"google",
+		"googleapis.com",
+		"gstatic.com",
+		"googleusercontent.com",
+		"ggpht.com",
+		"gvt1.com",
+		"gvt2.com",
+		"gvt3.com",
+		"xn--ngstr-lra8j.com",
+		"gmail.com",
+		"googlemail.com",
+		"youtube.com",
+		"youtu.be",
+		"googlevideo.com",
+		"ytimg.com",
+		"youtube-nocookie.com",
+		"yt.be",
+		"android.com",
+		"chromium.org",
+		"chrome.com",
+		"pki.goog",
+		"goog",
+		"1e100.net",
+		"widevine.com",
+		"googlezip.net",
+		"googlecode.com",
+		"googlesource.com",
+		"googletagmanager.com",
+		"googleadservices.com",
+		"googlesyndication.com",
+		"doubleclick.net",
+		"google-analytics.com",
+		"recaptcha.net",
+		"ampproject.org",
+		"withgoogle.com",
+		"g.co",
+		"goo.gl",
+		"app-measurement.com",
+		"firebaseio.com",
+		"firebaseapp.com",
+		"web.app",
+		"blogger.com",
+		"blogspot.com",
+		"gcr.io",
+		"pkg.dev",
+		"dns.google",
+		// Telegram
+		"telegram.org",
+		"telegram.me",
+		"t.me",
+		"telegra.ph",
+		"telesco.pe",
+		"cdn-telegram.org",
+		"tg.dev",
+		// X / Twitter
+		"x.com",
+		"twitter.com",
+		"twimg.com",
+		"t.co",
+		"grok.com",
+		"x.ai",
+		"twttr.com",
+		"pscp.tv",
+		"periscope.tv",
+		// GitHub / Dev / Cloudflare
+		"github.com",
+		"githubusercontent.com",
+		"githubassets.com",
+		"github.io",
+		"githubapp.com",
+		"gitlab.com",
+		"stackoverflow.com",
+		"docker.io",
+		"docker.com",
+		"npmjs.org",
+		"pypi.org",
+		"huggingface.co",
+		"cloudflare.com",
+		"cloudflare-dns.com",
+		// AI services
+		"openai.com",
+		"chatgpt.com",
+		"oaistatic.com",
+		"oaiusercontent.com",
+		"claude.ai",
+		"anthropic.com",
+		"perplexity.ai",
+		"cursor.sh",
+		"cursor.com",
+		// Social / Messaging / Media / News / Stores
+		"instagram.com",
+		"cdninstagram.com",
+		"facebook.com",
+		"fbcdn.net",
+		"fbsbx.com",
+		"whatsapp.com",
+		"whatsapp.net",
+		"threads.net",
+		"meta.com",
+		"discord.com",
+		"discord.gg",
+		"discordapp.com",
+		"discordapp.net",
+		"discord.media",
+		"reddit.com",
+		"redd.it",
+		"redditmedia.com",
+		"redditstatic.com",
+		"wikipedia.org",
+		"wikimedia.org",
+		"wiktionary.org",
+		"twitch.tv",
+		"ttvnw.net",
+		"jtvnw.net",
+		"spotify.com",
+		"scdn.co",
+		"spotifycdn.com",
+		"netflix.com",
+		"nflxvideo.net",
+		"nflximg.net",
+		"nflxso.net",
+		"pixiv.net",
+		"pximg.net",
+		"line.me",
+		"line-scdn.net",
+		"line-apps.com",
+		"signal.org",
+		"proton.me",
+		"protonmail.com",
+		"tiktok.com",
+		"tiktokv.com",
+		"tiktokcdn.com",
+		"medium.com",
+		"quora.com",
+		"pinterest.com",
+		"pinimg.com",
+		"bsky.app",
+		"duckduckgo.com",
+		"v2ex.com",
+		"bbc.com",
+		"bbc.co.uk",
+		"nytimes.com",
+		"reuters.com",
+		"bloomberg.com",
+		"theguardian.com",
+		"wsj.com",
+		"apkmirror.com",
+		"apkpure.com",
+		"f-droid.org",
+		"steampowered.com",
+		"steamcommunity.com",
+		"steamstatic.com",
+	}
 )
 
 type NodeItem struct {
@@ -269,8 +438,10 @@ func GenerateConfig(cfg *config.Config, sysProxy *apps.SystemProxy) (string, err
 
 	// NOTE: Intentionally omit `dns.fallback` and `GEOIP` rules so mihomo NEVER blocks
 	// cold-boot trying to download Country.mmdb / GeoSite.dat when internet is unproxied.
-	// Encrypted DoH (alidns + dnspod) avoids router 127.0.0.1 UDP/53 poisoning, while
-	// sniffer (`parse-pure-ip` + `override-destination`) resolves real target domains remotely on the proxy node.
+	// Use `redir-host` (so unselected domestic apps like WeChat/QQ never receive unreachable fake-IPs),
+	// keep `default-nameserver`/`proxy-server-nameserver` on pure-IP domestic DNS (anti-deadlock for
+	// proxy node domains), keep default `nameserver` on fast domestic DoH for CN apps, and route
+	// overseas/GFW-poisoned domains via `nameserver-policy` -> pure-IP proxy DoH (`#机场节点`).
 	doc := map[string]any{
 		"mode":                "rule",
 		"log-level":           "warning",
@@ -283,7 +454,7 @@ func GenerateConfig(cfg *config.Config, sysProxy *apps.SystemProxy) (string, err
 		// NOTE: Do NOT set `routing-mark` on Android! Android netd uses the lower 16 bits
 		// of fwmark as netId; setting an arbitrary routing-mark blackholes mihomo's own
 		// outbound sockets (and collides with TPROXY fwmark). Loop avoidance is handled
-		// cleanly via `-m owner --uid-owner 0 -j RETURN` in iptables/ip6tables.
+		// cleanly via `-m owner --uid-owner 0 --gid-owner 3005 -j RETURN` in iptables/ip6tables.
 		"tcp-concurrent":      true,
 		"keep-alive-interval": 30,
 		"keep-alive-idle":     15,
@@ -311,10 +482,15 @@ func GenerateConfig(cfg *config.Config, sysProxy *apps.SystemProxy) (string, err
 				"119.29.29.29",
 				"223.6.6.6",
 			},
+			"direct-nameserver": []string{
+				"223.5.5.5",
+				"119.29.29.29",
+			},
 			"nameserver": []string{
 				"https://dns.alidns.com/dns-query",
 				"https://doh.pub/dns-query",
 			},
+			"nameserver-policy": buildNameserverPolicy(cfg),
 		},
 		"sniffer": map[string]any{
 			"enable":               true,
@@ -327,7 +503,7 @@ func GenerateConfig(cfg *config.Config, sysProxy *apps.SystemProxy) (string, err
 					"override-destination": true,
 				},
 				"TLS": map[string]any{
-					"ports": []any{443, 8443, 5228},
+					"ports": []any{443, 8443, "5228-5230", 993, 465},
 				},
 			},
 			"skip-domain": []string{
@@ -396,6 +572,41 @@ func GenerateConfig(cfg *config.Config, sysProxy *apps.SystemProxy) (string, err
 		return "", err
 	}
 	return dst, nil
+}
+
+func buildNameserverPolicy(cfg *config.Config) map[string][]string {
+	// Pure-IP DoH via GroupMain avoids domestic default-nameserver poisoning of dns.google / cloudflare-dns.com.
+	proxyDoH := []string{
+		"https://8.8.8.8/dns-query#" + GroupMain,
+		"https://1.1.1.1/dns-query#" + GroupMain,
+	}
+	domesticDoH := []string{
+		"https://dns.alidns.com/dns-query",
+		"https://doh.pub/dns-query",
+	}
+
+	policy := make(map[string][]string, len(overseasDNSDomains)+len(cfg.DomainRules)+4)
+	addProxy := func(d string) {
+		d = strings.ToLower(strings.TrimSpace(d))
+		d = strings.TrimLeft(d, "+*.")
+		d = strings.TrimRight(d, ".")
+		if d == "" || d == "googleapis.cn" || strings.HasSuffix(d, ".googleapis.cn") ||
+			d == "gstatic.cn" || strings.HasSuffix(d, ".gstatic.cn") {
+			return
+		}
+		policy["+."+d] = proxyDoH
+	}
+	for _, d := range overseasDNSDomains {
+		addProxy(d)
+	}
+	if cfg != nil && len(cfg.DomainRules) > 0 {
+		for _, d := range expandDomains(cfg.DomainRules) {
+			addProxy(d)
+		}
+	}
+	// Keep Android / ROM CN captive-portal probe domain pinned to domestic DNS.
+	policy["+.googleapis.cn"] = domesticDoH
+	return policy
 }
 
 func buildRules(cfg *config.Config) []string {
@@ -546,11 +757,14 @@ func Start(cfg *config.Config, sysProxy *apps.SystemProxy) error {
 	_ = config.WriteFileAtomic(CoreStartTimePath(), []byte(strconv.FormatInt(time.Now().Unix(), 10)), 0o600)
 	go func() { _ = cmd.Wait() }()
 
-	// Wait up to 5s for RedirPort + ControllerPort (and WebRedirPort if enabled)
+	// Wait up to 5s for RedirPort + ControllerPort (+ WebRedirPort / DNSPort if enabled)
 	needWebRedir := cfg.DomainProxyEnabled && len(cfg.DomainRules) > 0
+	needDNS := cfg.DNSIntercept
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		if portListening(config.RedirPort) && portListening(config.ControllerPort) && (!needWebRedir || portListening(config.WebRedirPort)) {
+		if portListening(config.RedirPort) && portListening(config.ControllerPort) &&
+			(!needWebRedir || portListening(config.WebRedirPort)) &&
+			(!needDNS || DNSListening()) {
 			restoreSelectedNode(cfg)
 			return nil
 		}
@@ -559,7 +773,9 @@ func Start(cfg *config.Config, sysProxy *apps.SystemProxy) error {
 		}
 		time.Sleep(120 * time.Millisecond)
 	}
-	if !portListening(config.RedirPort) || !portListening(config.ControllerPort) || (needWebRedir && !portListening(config.WebRedirPort)) {
+	if !portListening(config.RedirPort) || !portListening(config.ControllerPort) ||
+		(needWebRedir && !portListening(config.WebRedirPort)) ||
+		(needDNS && !DNSListening()) {
 		_ = Stop()
 		return errors.New("mihomo 监听端口未在超时内全部就绪，已自动回滚停止")
 	}

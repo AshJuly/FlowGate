@@ -8,8 +8,8 @@ REPO_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ASSETS_DIR = os.environ.get("ASHFLOW_ASSETS", os.path.join(REPO_DIR, "assets"))
 DIST_DIR = os.path.join(REPO_DIR, "dist")
 STAGE_DIR = os.path.join(DIST_DIR, "stage")
-VERSION = "v2.4.0"
-VERSION_CODE = 20400
+VERSION = "v2.5.0"
+VERSION_CODE = 20500
 OUT_ZIP = os.environ.get(
     "ASHFLOW_OUT", os.path.join(REPO_DIR, "dist", f"FlowGate-{VERSION}-AshJuly.zip")
 )
@@ -73,8 +73,8 @@ def main() -> None:
         "module.prop",
         """id=ashflow
 name=FlowGate 分流代理
-version=v2.4.0
-versionCode=20400
+version=v2.5.0
+versionCode=20500
 author=AshJuly
 description=按应用与网站域名分流的透明代理：mihomo + TPROXY，支持订阅导入、域名自动分流，不占用系统 VPN 通道。
 """,
@@ -114,7 +114,7 @@ fi
 SKIPUNZIP=0
 
 ui_print "****************************************"
-ui_print "  FlowGate 分流代理 v2.4.0"
+ui_print "  FlowGate 分流代理 v2.5.0"
 ui_print "  作者：AshJuly"
 ui_print "  Go 守护进程 + mihomo 内核"
 ui_print "****************************************"
@@ -125,11 +125,17 @@ case "$MACHINE" in
   *) abort "当前架构为 $MACHINE，FlowGate 仅支持 arm64 设备" ;;
 esac
 
-for f in bin/mihomo bin/flowgate service.sh uninstall.sh action.sh; do
+for f in bin/mihomo bin/flowgate service.sh uninstall.sh action.sh emulated-soft-reboot.sh; do
   if [ -f "$MODPATH/$f" ]; then
     set_perm "$MODPATH/$f" 0 0 0755 2>/dev/null || chmod 0755 "$MODPATH/$f" 2>/dev/null || true
   fi
 done
+
+# 同步软重启清理钩子到已安装模块目录，确保本次升级后立即软重启时 ksud 也能在 stop/netd 重启前清理规则与内核
+if [ -d "/data/adb/modules/ashflow" ] && [ -f "$MODPATH/emulated-soft-reboot.sh" ]; then
+  cp -f "$MODPATH/emulated-soft-reboot.sh" /data/adb/modules/ashflow/emulated-soft-reboot.sh 2>/dev/null || true
+  chmod 0755 /data/adb/modules/ashflow/emulated-soft-reboot.sh 2>/dev/null || true
+fi
 
 mkdir -p /data/adb/ashflow/runtime /data/adb/ashflow/subs
 chmod 0700 /data/adb/ashflow /data/adb/ashflow/runtime /data/adb/ashflow/subs
@@ -189,6 +195,28 @@ echo "已重启，可打开 WebUI 查看状态"
     )
 
     write_lf(
+        "emulated-soft-reboot.sh",
+        """#!/system/bin/sh
+# SukiSU Nova / KernelSU emulated soft-reboot hook:
+# Runs BEFORE `stop`, `post-fs-data` (modules_update swap), and `netd` restart.
+# Cleanly stops flowgate + mihomo and clears all ASH_FLW_* iptables/ip6tables rules fail-open.
+MODDIR=${0%/*}
+DATA_DIR=/data/adb/ashflow
+BIN="$MODDIR/bin/flowgate"
+if [ -x "/data/adb/modules_update/ashflow/bin/flowgate" ]; then
+  BIN="/data/adb/modules_update/ashflow/bin/flowgate"
+fi
+
+if [ -x "$BIN" ]; then
+  "$BIN" soft-reboot-stop >>"$DATA_DIR/runtime/boot.log" 2>&1 || true
+elif [ -f "$DATA_DIR/runtime/daemon.pid" ]; then
+  kill "$(cat "$DATA_DIR/runtime/daemon.pid" 2>/dev/null)" 2>/dev/null || true
+  sleep 1
+fi
+""",
+    )
+
+    write_lf(
         "uninstall.sh",
         """#!/system/bin/sh
 MODDIR=${0%/*}
@@ -208,6 +236,7 @@ rm -rf "$DATA_DIR"
         "uninstall.sh",
         "action.sh",
         "customize.sh",
+        "emulated-soft-reboot.sh",
     }
 
     with zipfile.ZipFile(

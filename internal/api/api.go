@@ -337,6 +337,9 @@ func applyRuntime(cfg *config.Config) error {
 		_ = mihomo.Stop()
 		return nil
 	}
+	// Clear existing rules before restarting mihomo so netd DNS (53 -> 1053) is never
+	// blackholed during the brief core restart window.
+	netrules.Clear()
 	sysProxy := apps.DetectSystemProxy()
 	if err := mihomo.Start(cfg, sysProxy); err != nil {
 		netrules.Clear()

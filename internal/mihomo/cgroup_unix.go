@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+
+	"flowgate/internal/config"
 )
 
 func ConfigureDetachedProc(cmd *exec.Cmd) {
@@ -18,7 +20,20 @@ func ConfigureDetachedProc(cmd *exec.Cmd) {
 }
 
 func configureProcAttr(cmd *exec.Cmd) {
-	ConfigureDetachedProc(cmd)
+	attr := &syscall.SysProcAttr{
+		Setsid: true,
+	}
+	// Run mihomo as uid=0, gid=CoreGID (3005 / AID_NET_ADMIN) under root so iptables can
+	// exclude mihomo's own sockets via `-m owner --uid-owner 0 --gid-owner 3005 -j RETURN`
+	// while still globally intercepting Android netd DNS (uid=0, gid=0 or uid=1051).
+	if os.Geteuid() == 0 {
+		attr.Credential = &syscall.Credential{
+			Uid:    0,
+			Gid:    config.CoreGID,
+			Groups: []uint32{3003, 3004, config.CoreGID},
+		}
+	}
+	cmd.SysProcAttr = attr
 }
 
 // EscapeCgroup moves pid out of any Android app cgroup (e.g. SukiSU Nova's uid_10xxx

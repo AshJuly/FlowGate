@@ -9,8 +9,10 @@ import (
 	"strings"
 
 	"flowgate/internal/api"
+	"flowgate/internal/apps"
 	"flowgate/internal/config"
 	"flowgate/internal/daemon"
+	"flowgate/internal/logx"
 	"flowgate/internal/mihomo"
 	"flowgate/internal/netrules"
 )
@@ -101,9 +103,26 @@ func main() {
 		}
 		_ = json.NewEncoder(os.Stdout).Encode(data)
 
-	case "uninstall":
+	case "unblock-oem":
+		cfg, err := config.Load()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "unblock-oem error: %v\n", err)
+			os.Exit(1)
+		}
+		uids, _ := apps.ResolveUIDs(cfg.SelectedPackages)
+		n := netrules.ClearOEMNetBlocks(cfg, uids)
+		fmt.Printf("{\"cleared\":%d}\n", n)
+
+	case "soft-reboot-stop":
+		daemon.StopExistingDaemon()
 		netrules.Clear()
-		_ = mihomo.Stop()
+		killed := mihomo.KillAllResidual()
+		logx.Info("daemon", "emulated-soft-reboot 阶段已完成 fail-open 清理与内核停止", "killed_mihomo", fmt.Sprint(killed))
+
+	case "uninstall":
+		daemon.StopExistingDaemon()
+		netrules.Clear()
+		_ = mihomo.KillAllResidual()
 		fmt.Println("uninstalled")
 
 	default:
@@ -117,5 +136,5 @@ func writeEnvelope(env api.Envelope) {
 }
 
 func printUsage() {
-	fmt.Println("Usage: flowgate <init|service|api|status|toggle|enable|disable|reload|uninstall>")
+	fmt.Println("Usage: flowgate <init|service|api|status|toggle|enable|disable|reload|soft-reboot-stop|uninstall>")
 }

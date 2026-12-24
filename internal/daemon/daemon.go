@@ -33,7 +33,7 @@ func Run(indexHTML []byte) error {
 	lockFile, heldPrev, lockErr := acquireDaemonLock()
 	if lockErr != nil {
 		logx.Warn("daemon", "获取 daemon.lock 异常，继续清理旧实例", "err", lockErr.Error())
-		stopExistingDaemon()
+		StopExistingDaemon()
 	} else {
 		defer releaseDaemonLock(lockFile)
 		if heldPrev {
@@ -338,7 +338,8 @@ func autoRefreshSubs(attempts map[string]time.Time) {
 	}
 }
 
-func stopExistingDaemon() {
+// StopExistingDaemon sends SIGTERM (falling back to SIGKILL) to any running daemon recorded in daemon.pid.
+func StopExistingDaemon() {
 	pid := api.ReadDaemonPID()
 	if pid <= 0 || pid == os.Getpid() {
 		return

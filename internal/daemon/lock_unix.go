@@ -34,7 +34,7 @@ func acquireDaemonLock() (*os.File, bool, error) {
 	}
 
 	// Lock is currently held by a previous daemon instance (e.g. soft reboot or hot switch).
-	stopExistingDaemon()
+	StopExistingDaemon()
 	deadline := time.Now().Add(4 * time.Second)
 	for time.Now().Before(deadline) {
 		err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)

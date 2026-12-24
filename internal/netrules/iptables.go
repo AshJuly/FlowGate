@@ -25,6 +25,7 @@ const (
 	ChainPRE6    = "ASH_FLW_PRE6"
 	ChainBLOCK6  = "ASH_FLW_BLOCK6"
 	ChainWEB6FLT = "ASH_FLW_WEB6"
+	ChainDNS6    = "ASH_FLW_DNS6"
 )
 
 var bypassCIDRsV4 = []string{
@@ -63,6 +64,40 @@ func HasIP6TableNat() bool {
 	return err == nil
 }
 
+// HasAnyOwnRules performs a fast read-only check (without xtables write locks) to determine
+// whether any ASH_FLW_* / KSU_PXY_* chains or FlowGate policy routing rules currently exist.
+// Returns true on probe errors so callers always fail-open safely.
+func HasAnyOwnRules() bool {
+	for _, bin := range []string{"iptables-save", "ip6tables-save"} {
+		out, err := run(bin)
+		if err != nil {
+			return true
+		}
+		if strings.Contains(out, "ASH_FLW_") || strings.Contains(out, "KSU_PXY_") {
+			return true
+		}
+	}
+	for _, args := range [][]string{{"rule", "show"}, {"-6", "rule", "show"}} {
+		out, err := run("ip", args...)
+		if err != nil {
+			return true
+		}
+		if strings.Contains(out, "lookup "+config.RouteTable) || len(parseLegacyPref150UIDRanges(out)) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// ClearIfPresent avoids contending with netd's xtables locks during early boot / soft reboot
+// when no FlowGate chains or policy routes exist (e.g. cold boot or after emulated-soft-reboot.sh).
+func ClearIfPresent() {
+	if !HasAnyOwnRules() {
+		return
+	}
+	Clear()
+}
+
 // Clear removes all ASH_FLW_* (and any legacy KSU_PXY_*) chains and policy routing rules cleanly.
 func Clear() {
 	for _, c := range []string{ChainNAT, "KSU_PXY_NAT"} {
@@ -81,7 +116,7 @@ func Clear() {
 		delJump("iptables", "filter", "OUTPUT", c)
 		flushDelete("iptables", "filter", c)
 	}
-	for _, c := range []string{ChainBLOCK6, ChainWEB6FLT, "KSU_PXY_BLOCK6", "KSU_PXY_WEB6_FLT"} {
+	for _, c := range []string{ChainDNS6, ChainBLOCK6, ChainWEB6FLT, "KSU_PXY_BLOCK6", "KSU_PXY_WEB6_FLT"} {
 		delJump("ip6tables", "filter", "OUTPUT", c)
 		flushDelete("ip6tables", "filter", c)
 	}
@@ -231,6 +266,10 @@ func Apply(cfg *config.Config, uids []int, sysProxy *apps.SystemProxy) error {
 		}
 	}
 
+	// 4. Lift ColorOS hidden per-UID cellular/network blocks (e.g. Play Store / GMS policy=4)
+	// strictly after IsSystemReady() has been verified above.
+	ClearOEMNetBlocks(cfg, uids)
+
 	return nil
 }
 
@@ -273,6 +312,9 @@ func hookIPv6Chains(cfg *config.Config, uids []int, hasNat6, tproxy6, domActive 
 	if domActive && !(cfg.IPv6 && hasNat6) {
 		hook("filter", "OUTPUT", ChainWEB6FLT)
 	}
+	if cfg.DNSIntercept && (len(uids) > 0 || domActive) {
+		hook("filter", "OUTPUT", ChainDNS6)
+	}
 	return errors.Join(errs...)
 }
 
@@ -287,15 +329,20 @@ func BuildIPv4RestorePayload(cfg *config.Config, uids []int, sysProxy *apps.Syst
 	b.WriteString("*nat\n")
 	fmt.Fprintf(&b, ":%s - [0:0]\n", ChainNAT)
 	fmt.Fprintf(&b, "-A %s -m mark --mark %s -j RETURN\n", ChainNAT, config.FwMark)
-	fmt.Fprintf(&b, "-A %s -m owner --uid-owner 0 -j RETURN\n", ChainNAT)
+	// Exclude mihomo itself (uid=0, gid=CoreGID) BEFORE global DNS 53 redirect to avoid DNS loops,
+	// while still catching Android netd (uid=0, gid=0 or uid=1051) and all app DNS queries.
+	fmt.Fprintf(&b, "-A %s -m owner --uid-owner 0 --gid-owner %d -j RETURN\n", ChainNAT, config.CoreGID)
 	if bypassHost != "" {
 		fmt.Fprintf(&b, "-A %s -d %s -p tcp --dport %d -j RETURN\n", ChainNAT, bypassHost, bypassPort)
 	}
+	if cfg.DNSIntercept && (len(uids) > 0 || domActive) {
+		fmt.Fprintf(&b, "-A %s -p udp --dport 53 -j REDIRECT --to-ports %d\n", ChainNAT, config.DNSPort)
+		fmt.Fprintf(&b, "-A %s -p tcp --dport 53 -j REDIRECT --to-ports %d\n", ChainNAT, config.DNSPort)
+	}
+	fmt.Fprintf(&b, "-A %s -m owner --uid-owner 0 -j RETURN\n", ChainNAT)
 	if len(uids) > 0 {
 		for _, uid := range uids {
 			if cfg.DNSIntercept {
-				fmt.Fprintf(&b, "-A %s -p udp --dport 53 -m owner --uid-owner %d -j REDIRECT --to-ports %d\n", ChainNAT, uid, config.DNSPort)
-				fmt.Fprintf(&b, "-A %s -p tcp --dport 53 -m owner --uid-owner %d -j REDIRECT --to-ports %d\n", ChainNAT, uid, config.DNSPort)
 				fmt.Fprintf(&b, "-A %s -p tcp --dport 123 -m owner --uid-owner %d -j ACCEPT\n", ChainNAT, uid)
 			} else {
 				// 关闭 DNS 拦截时 TCP 53/123 与 UDP 一致豁免直连，不进代理。
@@ -346,6 +393,10 @@ func BuildIPv4RestorePayload(cfg *config.Config, uids []int, sysProxy *apps.Syst
 		if domActive {
 			fmt.Fprintf(&b, "-A %s -p tcp --dport %d -j ACCEPT\n", ChainFLT, config.WebRedirPort)
 		}
+		if cfg.DNSIntercept {
+			fmt.Fprintf(&b, "-A %s -p udp --dport %d -j ACCEPT\n", ChainFLT, config.DNSPort)
+			fmt.Fprintf(&b, "-A %s -p tcp --dport %d -j ACCEPT\n", ChainFLT, config.DNSPort)
+		}
 		for _, cidr := range bypassCIDRsV4 {
 			fmt.Fprintf(&b, "-A %s -d %s -j RETURN\n", ChainFLT, cidr)
 		}
@@ -377,13 +428,9 @@ func buildIPv6RestorePayload(cfg *config.Config, uids []int, hasNat6, tproxy6 bo
 		fmt.Fprintf(&b, "-A %s -m mark --mark %s -j RETURN\n", ChainNAT6, config.FwMark)
 		fmt.Fprintf(&b, "-A %s -m owner --uid-owner 0 -j RETURN\n", ChainNAT6)
 		for _, uid := range uids {
-			if cfg.DNSIntercept {
-				// IPv6 TCP 53 转入 redir 入口经节点解析；UDP 53 在 mangle 链打标 TPROXY。
-				fmt.Fprintf(&b, "-A %s -p tcp --dport 53 -m owner --uid-owner %d -j REDIRECT --to-ports %d\n", ChainNAT6, uid, config.RedirPort)
-				fmt.Fprintf(&b, "-A %s -p tcp --dport 123 -m owner --uid-owner %d -j ACCEPT\n", ChainNAT6, uid)
-			} else {
-				fmt.Fprintf(&b, "-A %s -p tcp -m multiport --dports 53,123 -m owner --uid-owner %d -j ACCEPT\n", ChainNAT6, uid)
-			}
+			// TCP 53 豁免不进 redir 入口：开启 DNS 拦截时由 ASH_FLW_DNS6 立即拒绝并回退到 IPv4 1053；
+			// 关闭 DNS 拦截时直连放行。
+			fmt.Fprintf(&b, "-A %s -p tcp -m multiport --dports 53,123 -m owner --uid-owner %d -j ACCEPT\n", ChainNAT6, uid)
 		}
 		for _, cidr := range bypassCIDRsV6 {
 			fmt.Fprintf(&b, "-A %s -d %s -j RETURN\n", ChainNAT6, cidr)
@@ -398,6 +445,7 @@ func buildIPv6RestorePayload(cfg *config.Config, uids []int, hasNat6, tproxy6 bo
 
 		if len(uids) > 0 && tproxy6 {
 			// 已选应用 IPv6 UDP 经 mangle 打标 + PREROUTING TPROXY 入内核，不再直连泄漏。
+			// UDP 53 始终不走 TPROXY（防把运营商 IPv6 DNS 发到境外节点），开启 DNS 拦截时由 ASH_FLW_DNS6 触发快速回退 IPv4 1053。
 			b.WriteString("*mangle\n")
 			fmt.Fprintf(&b, ":%s - [0:0]\n", ChainOUT6)
 			fmt.Fprintf(&b, ":%s - [0:0]\n", ChainPRE6)
@@ -408,11 +456,7 @@ func buildIPv6RestorePayload(cfg *config.Config, uids []int, hasNat6, tproxy6 bo
 			}
 			for _, uid := range uids {
 				fmt.Fprintf(&b, "-A %s -p tcp -m owner --uid-owner %d -j ACCEPT\n", ChainOUT6, uid)
-				if cfg.DNSIntercept {
-					fmt.Fprintf(&b, "-A %s -p udp -m multiport --dports 80,123,443 -m owner --uid-owner %d -j ACCEPT\n", ChainOUT6, uid)
-				} else {
-					fmt.Fprintf(&b, "-A %s -p udp -m multiport --dports 53,80,123,443 -m owner --uid-owner %d -j ACCEPT\n", ChainOUT6, uid)
-				}
+				fmt.Fprintf(&b, "-A %s -p udp -m multiport --dports 53,80,123,443 -m owner --uid-owner %d -j ACCEPT\n", ChainOUT6, uid)
 				fmt.Fprintf(&b, "-A %s -p udp -m owner --uid-owner %d -j MARK --set-mark %s\n", ChainOUT6, uid, config.FwMark)
 				fmt.Fprintf(&b, "-A %s -p udp -m owner --uid-owner %d -j ACCEPT\n", ChainOUT6, uid)
 			}
@@ -420,24 +464,29 @@ func buildIPv6RestorePayload(cfg *config.Config, uids []int, hasNat6, tproxy6 bo
 				ChainPRE6, config.FwMark, config.TProxyPort, config.FwMark)
 			b.WriteString("COMMIT\n")
 		}
-		if len(uids) > 0 {
+		if len(uids) > 0 || cfg.DNSIntercept {
 			b.WriteString("*filter\n")
-			fmt.Fprintf(&b, ":%s - [0:0]\n", ChainBLOCK6)
-			fmt.Fprintf(&b, "-A %s -m mark --mark %s -j RETURN\n", ChainBLOCK6, config.FwMark)
-			fmt.Fprintf(&b, "-A %s -m owner --uid-owner 0 -j RETURN\n", ChainBLOCK6)
-			for _, cidr := range bypassCIDRsV6 {
-				fmt.Fprintf(&b, "-A %s -d %s -j RETURN\n", ChainBLOCK6, cidr)
+			if cfg.DNSIntercept {
+				writeDNS6Chain(&b)
 			}
-			for _, uid := range uids {
-				// QUIC 快速回退到 TCP；无 TPROXY 时其余 UDP 全部阻断防泄漏
-				// （53 仅在关闭 DNS 拦截时放行，123 NTP 放行）。
-				fmt.Fprintf(&b, "-A %s -p udp -m multiport --dports 80,443 -m owner --uid-owner %d -j REJECT --reject-with icmp6-port-unreachable\n", ChainBLOCK6, uid)
-				if !tproxy6 {
-					if !cfg.DNSIntercept {
-						fmt.Fprintf(&b, "-A %s -p udp --dport 53 -m owner --uid-owner %d -j ACCEPT\n", ChainBLOCK6, uid)
+			if len(uids) > 0 {
+				fmt.Fprintf(&b, ":%s - [0:0]\n", ChainBLOCK6)
+				fmt.Fprintf(&b, "-A %s -m mark --mark %s -j RETURN\n", ChainBLOCK6, config.FwMark)
+				fmt.Fprintf(&b, "-A %s -m owner --uid-owner 0 -j RETURN\n", ChainBLOCK6)
+				for _, cidr := range bypassCIDRsV6 {
+					fmt.Fprintf(&b, "-A %s -d %s -j RETURN\n", ChainBLOCK6, cidr)
+				}
+				for _, uid := range uids {
+					// QUIC 快速回退到 TCP；无 TPROXY 时其余 UDP 全部阻断防泄漏
+					// （53 仅在关闭 DNS 拦截时放行，123 NTP 放行）。
+					fmt.Fprintf(&b, "-A %s -p udp -m multiport --dports 80,443 -m owner --uid-owner %d -j REJECT --reject-with icmp6-port-unreachable\n", ChainBLOCK6, uid)
+					if !tproxy6 {
+						if !cfg.DNSIntercept {
+							fmt.Fprintf(&b, "-A %s -p udp --dport 53 -m owner --uid-owner %d -j ACCEPT\n", ChainBLOCK6, uid)
+						}
+						fmt.Fprintf(&b, "-A %s -p udp --dport 123 -m owner --uid-owner %d -j ACCEPT\n", ChainBLOCK6, uid)
+						fmt.Fprintf(&b, "-A %s -p udp -m owner --uid-owner %d -j REJECT --reject-with icmp6-no-route\n", ChainBLOCK6, uid)
 					}
-					fmt.Fprintf(&b, "-A %s -p udp --dport 123 -m owner --uid-owner %d -j ACCEPT\n", ChainBLOCK6, uid)
-					fmt.Fprintf(&b, "-A %s -p udp -m owner --uid-owner %d -j REJECT --reject-with icmp6-no-route\n", ChainBLOCK6, uid)
 				}
 			}
 			b.WriteString("COMMIT\n")
@@ -447,6 +496,9 @@ func buildIPv6RestorePayload(cfg *config.Config, uids []int, hasNat6, tproxy6 bo
 
 	// IPv6 disabled OR kernel lacks ip6table_nat:
 	b.WriteString("*filter\n")
+	if cfg.DNSIntercept {
+		writeDNS6Chain(&b)
+	}
 	if len(uids) > 0 {
 		fmt.Fprintf(&b, ":%s - [0:0]\n", ChainBLOCK6)
 		fmt.Fprintf(&b, "-A %s -m mark --mark %s -j RETURN\n", ChainBLOCK6, config.FwMark)
@@ -475,6 +527,18 @@ func buildIPv6RestorePayload(cfg *config.Config, uids []int, hasNat6, tproxy6 bo
 	}
 	b.WriteString("COMMIT\n")
 	return b.String()
+}
+
+func writeDNS6Chain(b *strings.Builder) {
+	// Reject non-mihomo IPv6 DNS (port 53, e.g. carrier 2408:8888::8) with instant icmp6-port-unreachable
+	// so Android netd falls back in <1ms to IPv4 DNS -> ASH_FLW_NAT -> mihomo 127.0.0.1:1053,
+	// preventing carrier IPv6 DNS poisoning while preserving native IPv6 data for unselected domestic apps.
+	fmt.Fprintf(b, ":%s - [0:0]\n", ChainDNS6)
+	fmt.Fprintf(b, "-A %s -m mark --mark %s -j RETURN\n", ChainDNS6, config.FwMark)
+	fmt.Fprintf(b, "-A %s -m owner --uid-owner 0 --gid-owner %d -j RETURN\n", ChainDNS6, config.CoreGID)
+	fmt.Fprintf(b, "-A %s -d ::1/128 -j RETURN\n", ChainDNS6)
+	fmt.Fprintf(b, "-A %s -p udp --dport 53 -j REJECT --reject-with icmp6-port-unreachable\n", ChainDNS6)
+	fmt.Fprintf(b, "-A %s -p tcp --dport 53 -j REJECT --reject-with icmp6-port-unreachable\n", ChainDNS6)
 }
 
 func validBypassProxy(cfg *config.Config, sysProxy *apps.SystemProxy) (string, int) {
@@ -606,13 +670,19 @@ func CheckHealth(cfg *config.Config, hasUIDs bool) RuleHealth {
 			h.PolicyRouteOK = false
 			h.Missing = append(h.Missing, "策略路由 table "+config.RouteTable)
 		}
-		if cfg.DNSIntercept && !DNSInterceptApplied() {
-			h.DNSRuleOK = false
-			h.Missing = append(h.Missing, "DNS 53 劫持规则")
-		}
 		if !chainJumped("ip6tables", "filter", "OUTPUT", ChainBLOCK6) {
 			h.IPv6OK = false
 			h.Missing = append(h.Missing, "IPv6 filter "+ChainBLOCK6)
+		}
+	}
+	if cfg.DNSIntercept && (hasUIDs || domActive) {
+		if !DNSInterceptApplied() {
+			h.DNSRuleOK = false
+			h.Missing = append(h.Missing, "DNS 53 劫持规则")
+		}
+		if !chainJumped("ip6tables", "filter", "OUTPUT", ChainDNS6) {
+			h.DNSRuleOK = false
+			h.Missing = append(h.Missing, "IPv6 DNS 回退链 "+ChainDNS6)
 		}
 	}
 	if domActive && !(cfg.IPv6 && HasIP6TableNat()) {
@@ -687,6 +757,7 @@ func DumpRules() string {
 		{"iptables -t nat -L ASH_FLW_NAT -n -v", []string{"iptables", "-w", "-t", "nat", "-L", ChainNAT, "-n", "-v"}},
 		{"iptables -t mangle -L ASH_FLW_OUT -n -v", []string{"iptables", "-w", "-t", "mangle", "-L", ChainOUT, "-n", "-v"}},
 		{"iptables -t filter -L ASH_FLW_FLT -n -v", []string{"iptables", "-w", "-t", "filter", "-L", ChainFLT, "-n", "-v"}},
+		{"ip6tables -t filter -L ASH_FLW_DNS6 -n -v", []string{"ip6tables", "-w", "-t", "filter", "-L", ChainDNS6, "-n", "-v"}},
 		{"ip6tables -t filter -L ASH_FLW_BLOCK6 -n -v", []string{"ip6tables", "-w", "-t", "filter", "-L", ChainBLOCK6, "-n", "-v"}},
 		{"ip6tables -t filter -L ASH_FLW_WEB6 -n -v", []string{"ip6tables", "-w", "-t", "filter", "-L", ChainWEB6FLT, "-n", "-v"}},
 		{"ip rule show", []string{"ip", "rule", "show"}},

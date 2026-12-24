@@ -60,7 +60,7 @@ func NewDefaultBootWaiter() *BootWaiter {
 		SystemServerPID:  SystemServerPID,
 		SystemServerAge:  SystemServerAge,
 		IsCoreRunning:    mihomo.IsRunning,
-		ClearRules:       netrules.Clear,
+		ClearRules:       netrules.ClearIfPresent,
 		KillResidualCore: mihomo.KillAllResidual,
 		LoadState:        api.LoadWatchdogState,
 		SaveState:        api.SaveWatchdogState,
@@ -190,6 +190,7 @@ type SelfChecker struct {
 	DetectSystemProxy func() *apps.SystemProxy
 	ApplyRuntime      func(*config.Config) error
 	ApplyRules        func(*config.Config, []int, *apps.SystemProxy) error
+	ClearOEMNetBlocks func(*config.Config, []int) int
 	ClearRules        func()
 	KillResidualCore  func() []int
 	LoadState         func() api.WatchdogStatus
@@ -223,6 +224,7 @@ func NewDefaultSelfChecker(initialSystemPID int) *SelfChecker {
 		DetectSystemProxy: apps.DetectSystemProxy,
 		ApplyRuntime:      api.ApplyRuntime,
 		ApplyRules:        netrules.Apply,
+		ClearOEMNetBlocks: netrules.ClearOEMNetBlocks,
 		ClearRules:        netrules.Clear,
 		KillResidualCore:  mihomo.KillAllResidual,
 		LoadState:         api.LoadWatchdogState,
@@ -354,7 +356,7 @@ func (sc *SelfChecker) CheckOnce() {
 		apiOK := running && sc.APIResponsive(cfg.ControllerSecret)
 		coreOK := running && portsOK && apiOK
 
-		needDNS := cfg.DNSIntercept && hasUIDs
+		needDNS := cfg.DNSIntercept && (hasUIDs || domActive)
 		dnsPortOK := !needDNS || sc.DNSListening()
 
 		ruleHealth := sc.CheckRules(cfg, hasUIDs)
@@ -373,6 +375,9 @@ func (sc *SelfChecker) CheckOnce() {
 		st.MissingRules = ruleHealth.Missing
 
 		if coreOK && rulesOK && dnsOK && !stampChanged {
+			if hasUIDs && sc.ClearOEMNetBlocks != nil {
+				sc.ClearOEMNetBlocks(cfg, uids)
+			}
 			st.RepairFails = 0
 			st.Alert = ""
 			sc.SaveState(st)

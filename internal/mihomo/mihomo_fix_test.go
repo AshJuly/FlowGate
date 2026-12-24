@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"gopkg.in/yaml.v3"
+
 	"flowgate/internal/apps"
 	"flowgate/internal/config"
 )
@@ -71,5 +73,84 @@ func TestSnifferSkipsGoogleapisCNProbe(t *testing.T) {
 	}
 	if strings.Contains(text, "DOMAIN-SUFFIX,googleapis.cn,") {
 		t.Fatalf("googleapis.cn must stay DIRECT in web-domains, not proxied:\n%s", text)
+	}
+}
+
+func TestDNSAntiPollutionConfigAndNoDeadlock(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("ASHFLOW_DATA_DIR", tmp)
+	t.Setenv("ASHFLOW_MODULE_DIR", tmp)
+
+	cfg := config.DefaultConfig()
+	cfg.Enabled = true
+	cfg.UseSystemProxy = true
+	cfg.DomainProxyEnabled = true
+	cfg.DomainRules = append(append([]string{}, config.DefaultDomains...), "custom-blocked.org")
+
+	path, err := GenerateConfig(cfg, &apps.SystemProxy{Host: "192.168.1.10", Port: 7890})
+	if err != nil {
+		t.Fatalf("GenerateConfig failed: %v", err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read config failed: %v", err)
+	}
+
+	var parsed struct {
+		DNS struct {
+			EnhancedMode          string              `yaml:"enhanced-mode"`
+			DefaultNameserver     []string            `yaml:"default-nameserver"`
+			ProxyServerNameserver []string            `yaml:"proxy-server-nameserver"`
+			DirectNameserver      []string            `yaml:"direct-nameserver"`
+			Nameserver            []string            `yaml:"nameserver"`
+			Fallback              []string            `yaml:"fallback"`
+			NameserverPolicy      map[string][]string `yaml:"nameserver-policy"`
+		} `yaml:"dns"`
+	}
+	if err := yaml.Unmarshal(raw, &parsed); err != nil {
+		t.Fatalf("generated mihomo.yaml invalid YAML: %v", err)
+	}
+
+	if parsed.DNS.EnhancedMode != "redir-host" {
+		t.Fatalf("expected redir-host so unselected domestic apps never get fake-ip, got %q", parsed.DNS.EnhancedMode)
+	}
+	if len(parsed.DNS.Fallback) != 0 {
+		t.Fatalf("must omit dns.fallback to prevent Country.mmdb download and proxy overhead on domestic apps, got %v", parsed.DNS.Fallback)
+	}
+	// Anti-deadlock: proxy-server-nameserver must stay domestic pure IP
+	if len(parsed.DNS.ProxyServerNameserver) == 0 || parsed.DNS.ProxyServerNameserver[0] != "223.5.5.5" {
+		t.Fatalf("proxy-server-nameserver must stay domestic DNS, got %v", parsed.DNS.ProxyServerNameserver)
+	}
+	// Domestic default nameserver must stay domestic DoH (not proxied)
+	for _, ns := range parsed.DNS.Nameserver {
+		if strings.Contains(ns, "#"+GroupMain) {
+			t.Fatalf("default nameserver must stay direct domestic DoH for WeChat/QQ speed, got %v", parsed.DNS.Nameserver)
+		}
+	}
+	// Overseas & Google & custom DomainRules must route through pure-IP proxy DoH (#机场节点)
+	wantProxy := []string{
+		"+.google.com",
+		"+.googleapis.com",
+		"+.gstatic.com",
+		"+.youtube.com",
+		"+.googlevideo.com",
+		"+.gmail.com",
+		"+.gvt1.com",
+		"+.android.com",
+		"+.telegram.org",
+		"+.x.com",
+		"+.github.com",
+		"+.custom-blocked.org",
+	}
+	for _, k := range wantProxy {
+		servers := parsed.DNS.NameserverPolicy[k]
+		if len(servers) < 2 || servers[0] != "https://8.8.8.8/dns-query#"+GroupMain || servers[1] != "https://1.1.1.1/dns-query#"+GroupMain {
+			t.Fatalf("nameserver-policy[%q] expected pure-IP proxy DoH via %s, got %v", k, GroupMain, servers)
+		}
+	}
+	// googleapis.cn must stay on domestic DoH, NOT proxy DoH
+	cnServers := parsed.DNS.NameserverPolicy["+.googleapis.cn"]
+	if len(cnServers) == 0 || strings.Contains(strings.Join(cnServers, ","), GroupMain) {
+		t.Fatalf("+.googleapis.cn must stay on domestic DoH, got %v", cnServers)
 	}
 }

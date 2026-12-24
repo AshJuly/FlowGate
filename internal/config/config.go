@@ -17,7 +17,7 @@ const (
 
 	DefaultModuleID   = "ashflow"
 	DefaultModuleName = "FlowGate 分流代理"
-	DefaultVersion    = "2.4.0"
+	DefaultVersion    = "2.5.0"
 	DefaultAuthor     = "AshJuly"
 
 	MixedPort      = 17890
@@ -27,6 +27,7 @@ const (
 	ControllerPort = 19090
 	DNSPort        = 1053
 	DefaultPanel   = 8077
+	CoreGID        = 3005 // Android AID_NET_ADMIN: isolates mihomo sockets from netd (0:0 / 1051:1051)
 	FwMark         = "0x2023"
 	RouteTable     = "20230"
 )

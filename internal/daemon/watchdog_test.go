@@ -35,6 +35,7 @@ func newTestSelfChecker(cfg *config.Config) (*SelfChecker, *api.WatchdogStatus) 
 		DetectSystemProxy: func() *apps.SystemProxy { return nil },
 		ApplyRuntime:      func(*config.Config) error { return nil },
 		ApplyRules:        func(*config.Config, []int, *apps.SystemProxy) error { return nil },
+		ClearOEMNetBlocks: func(*config.Config, []int) int { return 0 },
 		ClearRules:        func() {},
 		LoadState:         func() api.WatchdogStatus { return *st },
 		SaveState:         func(s api.WatchdogStatus) { *st = s },
