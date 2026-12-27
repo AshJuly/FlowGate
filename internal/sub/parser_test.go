@@ -66,9 +66,55 @@ func TestRejectHTMLResponse(t *testing.T) {
 }
 
 func TestResolveDeepLink(t *testing.T) {
-	got := ResolveDeepLink("clash://install-config?url=https%3A%2F%2Fexample.com%2Fsub.yaml")
-	if got != "https://example.com/sub.yaml" {
-		t.Fatalf("unexpected resolved URL: %s", got)
+	cases := []struct {
+		raw      string
+		wantURL  string
+		wantName string
+	}{
+		{
+			raw:      "clash://install-config?url=https%3A%2F%2Fexample.com%2Fsub.yaml",
+			wantURL:  "https://example.com/sub.yaml",
+			wantName: "",
+		},
+		{
+			raw:      "clash://install-config?url=https%3A%2F%2Fexample.com%2Fapi%2Fv1%2Fsub%3Ftoken%3Dabc&name=%E6%B5%8B%E8%AF%95%E8%AE%A2%E9%98%85",
+			wantURL:  "https://example.com/api/v1/sub?token=abc",
+			wantName: "测试订阅",
+		},
+		{
+			raw:      "clashmeta://install-config?url=https%3A%2F%2Fexample.org%2Fclash.yml&name=MetaSub",
+			wantURL:  "https://example.org/clash.yml",
+			wantName: "MetaSub",
+		},
+		{
+			raw:      "flclash://install-config?url=https%3A%2F%2Fexample.net%2Fprofile",
+			wantURL:  "https://example.net/profile",
+			wantName: "",
+		},
+		{
+			raw:      "sub://" + base64.StdEncoding.EncodeToString([]byte("https://example.com/b64sub")) + "#MyB64Sub",
+			wantURL:  "https://example.com/b64sub",
+			wantName: "MyB64Sub",
+		},
+		{
+			raw:      "shadowrocket://add/sub://" + base64.StdEncoding.EncodeToString([]byte("https://example.com/srsub")) + "?remark=RocketSub",
+			wantURL:  "https://example.com/srsub",
+			wantName: "RocketSub",
+		},
+		{
+			raw:      "hiddify://import/https://example.com/hidsub#HidSub",
+			wantURL:  "https://example.com/hidsub",
+			wantName: "HidSub",
+		},
+	}
+	for _, tc := range cases {
+		gotURL, gotName := ResolveDeepLinkWithName(tc.raw)
+		if gotURL != tc.wantURL || gotName != tc.wantName {
+			t.Fatalf("ResolveDeepLinkWithName(%q) = (%q, %q), want (%q, %q)", tc.raw, gotURL, gotName, tc.wantURL, tc.wantName)
+		}
+		if got := ResolveDeepLink(tc.raw); got != tc.wantURL {
+			t.Fatalf("ResolveDeepLink(%q) = %q, want %q", tc.raw, got, tc.wantURL)
+		}
 	}
 }
 

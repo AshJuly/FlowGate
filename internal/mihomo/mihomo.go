@@ -272,14 +272,15 @@ var (
 )
 
 type NodeItem struct {
-	Name    string `json:"name"`
-	Type    string `json:"type,omitempty"`
-	Delay   int    `json:"delay"`
-	LossPct int    `json:"loss_pct,omitempty"`
-	Current bool   `json:"current"`
-	Stale   bool   `json:"stale,omitempty"`
-	Pending bool   `json:"pending,omitempty"`
-	Error   string `json:"error,omitempty"`
+	Name      string `json:"name"`
+	Type      string `json:"type,omitempty"`
+	Delay     int    `json:"delay"`
+	LossPct   int    `json:"loss_pct,omitempty"`
+	LossStale bool   `json:"loss_stale,omitempty"`
+	Current   bool   `json:"current"`
+	Stale     bool   `json:"stale,omitempty"`
+	Pending   bool   `json:"pending,omitempty"`
+	Error     string `json:"error,omitempty"`
 }
 
 type NodeListResult struct {
@@ -1169,38 +1170,94 @@ func TestDelay(secret, node string, timeoutMs int) (int, error) {
 }
 
 type delayCache struct {
-	TestedAt string         `json:"tested_at"`
-	Delays   map[string]int `json:"delays"`
-	Losses   map[string]int `json:"losses,omitempty"`
+	SubScope  string          `json:"sub_scope,omitempty"`
+	TestedAt  string          `json:"tested_at"`
+	Delays    map[string]int  `json:"delays"`
+	Losses    map[string]int  `json:"losses,omitempty"`
+	LossStale map[string]bool `json:"loss_stale,omitempty"`
 }
 
-var delayCacheMu sync.Mutex
+var (
+	delayCacheMu sync.Mutex
+	testDelayFn  = TestDelay
+	isRunningFn  = IsRunning
+	getProxiesFn = GetProxies
+)
+
+// SubScopeFromConfig builds a subscription-bound cache scope key (active sub ID + UpdatedAt).
+// Changing, refreshing, replacing, or deleting the active subscription changes this scope so
+// identically named nodes from a previous or reset subscription never inherit stale loss/delay data.
+func SubScopeFromConfig(cfg *config.Config) string {
+	if cfg == nil || cfg.ActiveSubID == "" {
+		return ""
+	}
+	for _, s := range cfg.Subs {
+		if s.ID == cfg.ActiveSubID {
+			if s.UpdatedAt != "" {
+				return s.ID + "@" + s.UpdatedAt
+			}
+			return s.ID
+		}
+	}
+	return cfg.ActiveSubID
+}
+
+func currentSubScope() string {
+	cfg, err := config.Load()
+	if err != nil {
+		return ""
+	}
+	return SubScopeFromConfig(cfg)
+}
+
+func newEmptyDelayCache(scope string) delayCache {
+	return delayCache{
+		SubScope:  scope,
+		Delays:    map[string]int{},
+		Losses:    map[string]int{},
+		LossStale: map[string]bool{},
+	}
+}
+
+// ResetDelayCache clears persisted delay and loss cache and binds it to the given subscription scope.
+func ResetDelayCache(subScope string) {
+	delayCacheMu.Lock()
+	defer delayCacheMu.Unlock()
+	saveDelayCacheLocked(newEmptyDelayCache(subScope))
+}
 
 func loadDelayCache() delayCache {
 	delayCacheMu.Lock()
 	defer delayCacheMu.Unlock()
-	return loadDelayCacheLocked()
+	return loadDelayCacheLocked(currentSubScope())
 }
 
-func loadDelayCacheLocked() delayCache {
-	dc := delayCache{Delays: map[string]int{}, Losses: map[string]int{}}
+func loadDelayCacheLocked(scope string) delayCache {
+	dc := newEmptyDelayCache(scope)
 	raw, err := os.ReadFile(DelayCachePath())
 	if err == nil {
-		_ = json.Unmarshal(raw, &dc)
-		if dc.Delays == nil {
-			dc.Delays = map[string]int{}
-		}
-		if dc.Losses == nil {
-			dc.Losses = map[string]int{}
+		var disk delayCache
+		if json.Unmarshal(raw, &disk) == nil {
+			// Invalidate cache automatically if active subscription changed or cache predates sub_scope.
+			if scope != "" && disk.SubScope != scope {
+				return dc
+			}
+			dc = disk
+			if dc.SubScope == "" {
+				dc.SubScope = scope
+			}
+			if dc.Delays == nil {
+				dc.Delays = map[string]int{}
+			}
+			if dc.Losses == nil {
+				dc.Losses = map[string]int{}
+			}
+			if dc.LossStale == nil {
+				dc.LossStale = map[string]bool{}
+			}
 		}
 	}
 	return dc
-}
-
-func saveDelayCache(dc delayCache) {
-	delayCacheMu.Lock()
-	defer delayCacheMu.Unlock()
-	saveDelayCacheLocked(dc)
 }
 
 func saveDelayCacheLocked(dc delayCache) {
@@ -1209,19 +1266,34 @@ func saveDelayCacheLocked(dc delayCache) {
 	}
 }
 
+// GetCachedNodeLoss returns the cached packet loss percentage and whether it is stale/historical.
+func GetCachedNodeLoss(name string) (int, bool) {
+	dc := loadDelayCache()
+	loss := dc.Losses[name]
+	if loss <= 0 {
+		return 0, false
+	}
+	return loss, dc.LossStale[name]
+}
+
 // UpdateDelayCache merges delay and packet loss measurements into the persisted cache safely.
 func UpdateDelayCache(delays map[string]int, losses map[string]int) {
+	scope := currentSubScope()
 	delayCacheMu.Lock()
 	defer delayCacheMu.Unlock()
-	dc := loadDelayCacheLocked()
+	dc := loadDelayCacheLocked(scope)
 	for k, v := range delays {
 		if v > 0 {
 			dc.Delays[k] = v
 		}
 	}
 	for k, v := range losses {
-		if v >= 0 && v <= 100 {
+		if v > 0 && v <= 100 {
 			dc.Losses[k] = v
+			delete(dc.LossStale, k)
+		} else if v == 0 {
+			delete(dc.Losses, k)
+			delete(dc.LossStale, k)
 		}
 	}
 	dc.TestedAt = time.Now().Format("15:04:05")
@@ -1271,20 +1343,35 @@ func ProbeNode(secret, name string, rounds int, timeoutMs int) ProbeResult {
 }
 
 func TestSingleNodeWithCache(secret, name string) (delay int, cached int, testedAt string, err error) {
-	dc := loadDelayCache()
-	cached = dc.Delays[name]
-	delay, err = TestDelay(secret, name, 3500)
+	scope := currentSubScope()
+	delayCacheMu.Lock()
+	dcSnap := loadDelayCacheLocked(scope)
+	cached = dcSnap.Delays[name]
+	delayCacheMu.Unlock()
+
+	delay, err = testDelayFn(secret, name, 3500)
 	testedAt = time.Now().Format("15:04:05")
+
+	delayCacheMu.Lock()
+	defer delayCacheMu.Unlock()
+	dc := loadDelayCacheLocked(scope)
 	if err == nil && delay > 0 {
 		dc.Delays[name] = delay
+		// A successful manual speed test clears any stale packet-loss badge for this node.
+		delete(dc.Losses, name)
+		delete(dc.LossStale, name)
 		dc.TestedAt = testedAt
-		saveDelayCache(dc)
+		saveDelayCacheLocked(dc)
+	} else if dc.Losses[name] > 0 {
+		// Timeout/failure: keep historical loss value but mark it stale so UI distinguishes it.
+		dc.LossStale[name] = true
+		saveDelayCacheLocked(dc)
 	}
 	return delay, cached, testedAt, err
 }
 
 func GetNodeList(secret string) *NodeListResult {
-	running, _ := IsRunning()
+	running, _ := isRunningFn()
 	res := &NodeListResult{
 		CoreRunning: running,
 		Group:       GroupMain,
@@ -1295,7 +1382,7 @@ func GetNodeList(secret string) *NodeListResult {
 		res.Message = "代理未运行，请先启用代理"
 		return res
 	}
-	proxies, err := GetProxies(secret)
+	proxies, err := getProxiesFn(secret)
 	if err != nil {
 		res.Message = "无法连接内核 API: " + err.Error()
 		return res
@@ -1325,12 +1412,14 @@ func GetNodeList(secret string) *NodeListResult {
 		if delay <= 0 && len(p.History) > 0 {
 			delay = p.History[len(p.History)-1].Delay
 		}
+		loss := dc.Losses[name]
 		res.Nodes = append(res.Nodes, NodeItem{
-			Name:    name,
-			Type:    p.Type,
-			Delay:   delay,
-			LossPct: dc.Losses[name],
-			Current: name == activeNow,
+			Name:      name,
+			Type:      p.Type,
+			Delay:     delay,
+			LossPct:   loss,
+			LossStale: loss > 0 && dc.LossStale[name],
+			Current:   name == activeNow,
 		})
 	}
 	if len(res.Nodes) == 0 {
@@ -1348,7 +1437,7 @@ func TestAllNodes(secret string, onProgress func(*NodeListResult)) (*NodeListRes
 		return list, nil
 	}
 
-	dc := loadDelayCache()
+	scope := currentSubScope()
 	list.Testing = true
 	list.TestTotal = len(list.Nodes)
 	list.TestDone = 0
@@ -1362,6 +1451,8 @@ func TestAllNodes(secret string, onProgress func(*NodeListResult)) (*NodeListRes
 	}
 
 	var mu sync.Mutex
+	okDelays := make(map[string]int, len(list.Nodes))
+	failedNames := make(map[string]bool)
 	sem := make(chan struct{}, 12)
 	var wg sync.WaitGroup
 
@@ -1375,7 +1466,7 @@ func TestAllNodes(secret string, onProgress func(*NodeListResult)) (*NodeListRes
 			defer func() { <-sem }()
 
 			name := list.Nodes[idx].Name
-			delay, err := TestDelay(secret, name, 3200)
+			delay, err := testDelayFn(secret, name, 3200)
 
 			mu.Lock()
 			list.Nodes[idx].Pending = false
@@ -1383,10 +1474,17 @@ func TestAllNodes(secret string, onProgress func(*NodeListResult)) (*NodeListRes
 				list.Nodes[idx].Delay = delay
 				list.Nodes[idx].Stale = false
 				list.Nodes[idx].Error = ""
-				dc.Delays[name] = delay
+				// Manual speed test succeeded: clear stale packet loss evidence immediately.
+				list.Nodes[idx].LossPct = 0
+				list.Nodes[idx].LossStale = false
+				okDelays[name] = delay
 			} else {
 				list.Nodes[idx].Stale = true
 				list.Nodes[idx].Error = "超时"
+				if list.Nodes[idx].LossPct > 0 {
+					list.Nodes[idx].LossStale = true
+				}
+				failedNames[name] = true
 			}
 			list.TestDone++
 			if onProgress != nil {
@@ -1402,8 +1500,41 @@ func TestAllNodes(secret string, onProgress func(*NodeListResult)) (*NodeListRes
 	nowStr := time.Now().Format("15:04:05")
 	list.Testing = false
 	list.TestedAt = nowStr
+
+	delayCacheMu.Lock()
+	dc := loadDelayCacheLocked(scope)
+	validNames := make(map[string]bool, len(list.Nodes))
+	for _, n := range list.Nodes {
+		validNames[n.Name] = true
+	}
+	for k := range dc.Delays {
+		if !validNames[k] {
+			delete(dc.Delays, k)
+		}
+	}
+	for k := range dc.Losses {
+		if !validNames[k] {
+			delete(dc.Losses, k)
+		}
+	}
+	for k := range dc.LossStale {
+		if !validNames[k] {
+			delete(dc.LossStale, k)
+		}
+	}
+	for name, d := range okDelays {
+		dc.Delays[name] = d
+		delete(dc.Losses, name)
+		delete(dc.LossStale, name)
+	}
+	for name := range failedNames {
+		if dc.Losses[name] > 0 {
+			dc.LossStale[name] = true
+		}
+	}
 	dc.TestedAt = nowStr
-	saveDelayCache(dc)
+	saveDelayCacheLocked(dc)
+	delayCacheMu.Unlock()
 
 	sort.SliceStable(list.Nodes, func(i, j int) bool {
 		a, b := list.Nodes[i], list.Nodes[j]

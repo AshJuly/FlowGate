@@ -155,13 +155,40 @@ func TestTrafficAndSubRefreshErrorPersistence(t *testing.T) {
 	}
 
 	failNext = false
+	// Seed a 100% loss entry before refresh (simulating daily auto-refresh or manual refresh after sub reset)
+	mihomo.UpdateDelayCache(map[string]int{"JP-01": 90}, map[string]int{"JP-01": 100})
+	if loss, _ := mihomo.GetCachedNodeLoss("JP-01"); loss != 100 {
+		t.Fatalf("expected seeded 100%% loss before refresh, got %d", loss)
+	}
 	if _, err := Dispatch("sub_refresh", refPayload); err != nil {
 		t.Fatalf("expected second refresh to succeed, got %v", err)
+	}
+	if loss, _ := mihomo.GetCachedNodeLoss("JP-01"); loss != 0 {
+		t.Fatalf("sub_refresh must clear stale loss for same-name node, got %d", loss)
 	}
 	subsRes2, _ := Dispatch("subs", nil)
 	subs2 := subsRes2.(map[string]any)["subs"].([]config.SubMeta)
 	if subs2[0].LastError != "" || !strings.Contains(subs2[0].UserInfo, "total=1000") {
 		t.Fatalf("expected cleared last_error and updated userinfo, got %+v", subs2[0])
+	}
+
+	// Test sub_update (used by QR scan update) preserves name when empty and clears stale loss!
+	mihomo.UpdateDelayCache(map[string]int{"JP-01": 90}, map[string]int{"JP-01": 100})
+	updPayload, _ := json.Marshal(map[string]any{
+		"id":   subMeta.ID,
+		"name": "",
+		"url":  "clash://install-config?url=" + srv.URL + "/updated",
+	})
+	if _, err := Dispatch("sub_update", updPayload); err != nil {
+		t.Fatalf("sub_update via clash:// deep link failed: %v", err)
+	}
+	if loss, _ := mihomo.GetCachedNodeLoss("JP-01"); loss != 0 {
+		t.Fatalf("sub_update must clear stale loss, got %d", loss)
+	}
+	subsRes3, _ := Dispatch("subs", nil)
+	subs3 := subsRes3.(map[string]any)["subs"].([]config.SubMeta)
+	if subs3[0].Name != "MockSub" || subs3[0].URL != srv.URL+"/updated" {
+		t.Fatalf("sub_update should preserve name and resolve clash:// url, got %+v", subs3[0])
 	}
 }
 

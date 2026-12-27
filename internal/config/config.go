@@ -17,7 +17,7 @@ const (
 
 	DefaultModuleID   = "ashflow"
 	DefaultModuleName = "FlowGate 分流代理"
-	DefaultVersion    = "2.5.0"
+	DefaultVersion    = "2.6.0"
 	DefaultAuthor     = "AshJuly"
 
 	MixedPort      = 17890

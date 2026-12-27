@@ -47,19 +47,102 @@ type LocalFile struct {
 	UpdatedAt string `json:"updated_at"`
 }
 
-func ResolveDeepLink(raw string) string {
+// ResolveDeepLinkWithName extracts the inner HTTP(S) subscription URL (and optional suggested name)
+// from common airport/client QR deep links such as clash://install-config?url=...&name=...,
+// shadowrocket://add/sub://<base64>?remark=..., sub://<base64>, and hiddify://import/<url>.
+func ResolveDeepLinkWithName(raw string) (string, string) {
 	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", ""
+	}
 	low := strings.ToLower(raw)
-	for _, prefix := range []string{"clash://", "clashmeta://", "clash-verge://", "mihomo://"} {
+
+	// 1. Standard query-based deep links: clash://, clashmeta://, clash-verge://, mihomo://, flclash://, sing-box://, etc.
+	querySchemes := []string{
+		"clash://", "clashmeta://", "clash-verge://", "mihomo://",
+		"flclash://", "clashmi://", "sing-box://", "nekobox://",
+		"v2rayng://", "karing://",
+	}
+	for _, prefix := range querySchemes {
 		if strings.HasPrefix(low, prefix) {
 			if u, err := url.Parse(raw); err == nil {
-				if target := strings.TrimSpace(u.Query().Get("url")); target != "" {
-					return target
+				q := u.Query()
+				target := strings.TrimSpace(q.Get("url"))
+				name := strings.TrimSpace(q.Get("name"))
+				if name == "" {
+					name = strings.TrimSpace(q.Get("remark"))
+				}
+				if target != "" {
+					// Handle double-encoded http(s) URLs gracefully
+					if !strings.HasPrefix(strings.ToLower(target), "http://") && !strings.HasPrefix(strings.ToLower(target), "https://") {
+						if unesc, uerr := url.QueryUnescape(target); uerr == nil {
+							unesc = strings.TrimSpace(unesc)
+							if strings.HasPrefix(strings.ToLower(unesc), "http://") || strings.HasPrefix(strings.ToLower(unesc), "https://") {
+								target = unesc
+							}
+						}
+					}
+					return target, name
 				}
 			}
 		}
 	}
-	return raw
+
+	// 2. shadowrocket://add/sub://<base64> or sub://<base64>
+	subPart := ""
+	if strings.HasPrefix(low, "shadowrocket://add/sub://") {
+		subPart = raw[len("shadowrocket://add/sub://"):]
+	} else if strings.HasPrefix(low, "sub://") {
+		subPart = raw[len("sub://"):]
+	}
+	if subPart != "" {
+		name := ""
+		b64 := subPart
+		if hashIdx := strings.IndexByte(b64, '#'); hashIdx >= 0 {
+			if dec, err := url.QueryUnescape(strings.TrimSpace(b64[hashIdx+1:])); err == nil && dec != "" {
+				name = dec
+			}
+			b64 = b64[:hashIdx]
+		}
+		if qIdx := strings.IndexByte(b64, '?'); qIdx >= 0 {
+			if q, err := url.ParseQuery(b64[qIdx+1:]); err == nil {
+				if r := strings.TrimSpace(q.Get("remark")); r != "" {
+					name = r
+				} else if n := strings.TrimSpace(q.Get("name")); n != "" {
+					name = n
+				}
+			}
+			b64 = b64[:qIdx]
+		}
+		if dec, ok := tryDecodeBase64(strings.TrimSpace(b64)); ok {
+			dec = strings.TrimSpace(dec)
+			if strings.HasPrefix(strings.ToLower(dec), "http://") || strings.HasPrefix(strings.ToLower(dec), "https://") {
+				return dec, name
+			}
+		}
+	}
+
+	// 3. hiddify://import/https://...[#name]
+	if strings.HasPrefix(low, "hiddify://import/") {
+		rest := strings.TrimSpace(raw[len("hiddify://import/"):])
+		name := ""
+		if hashIdx := strings.IndexByte(rest, '#'); hashIdx >= 0 {
+			if dec, err := url.QueryUnescape(strings.TrimSpace(rest[hashIdx+1:])); err == nil && dec != "" {
+				name = dec
+			}
+			rest = strings.TrimSpace(rest[:hashIdx])
+		}
+		if strings.HasPrefix(strings.ToLower(rest), "http://") || strings.HasPrefix(strings.ToLower(rest), "https://") {
+			return rest, name
+		}
+	}
+
+	return raw, ""
+}
+
+func ResolveDeepLink(raw string) string {
+	target, _ := ResolveDeepLinkWithName(raw)
+	return target
 }
 
 func IsShareURI(raw string) bool {

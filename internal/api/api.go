@@ -657,6 +657,7 @@ func Dispatch(action string, rawPayload []byte) (any, error) {
 			if err := config.Save(cfg); err != nil {
 				return nil, err
 			}
+			mihomo.ResetDelayCache(mihomo.SubScopeFromConfig(cfg))
 			if cfg.Enabled {
 				if err := ApplyRuntime(cfg); err != nil {
 					return nil, err
@@ -702,7 +703,8 @@ func Dispatch(action string, rawPayload []byte) (any, error) {
 				next = append(next, s)
 			}
 			cfg.Subs = next
-			if cfg.ActiveSubID == req.ID {
+			wasActive := cfg.ActiveSubID == req.ID
+			if wasActive {
 				if len(next) > 0 {
 					cfg.ActiveSubID = next[0].ID
 				} else {
@@ -711,6 +713,9 @@ func Dispatch(action string, rawPayload []byte) (any, error) {
 			}
 			if err := config.Save(cfg); err != nil {
 				return nil, err
+			}
+			if wasActive || len(next) == 0 {
+				mihomo.ResetDelayCache(mihomo.SubScopeFromConfig(cfg))
 			}
 			if cfg.Enabled {
 				ResetWatchdogState()
@@ -747,11 +752,14 @@ func Dispatch(action string, rawPayload []byte) (any, error) {
 			return nil, errors.New("当前没有可测试的节点")
 		}
 		delay, cached, testedAt, testErr := mihomo.TestSingleNodeWithCache(cfg.ControllerSecret, name)
+		lossPct, lossStale := mihomo.GetCachedNodeLoss(name)
 		res := map[string]any{
 			"name":         name,
 			"delay":        delay,
 			"cached_delay": cached,
 			"tested_at":    testedAt,
+			"loss_pct":     lossPct,
+			"loss_stale":   lossStale,
 		}
 		if testErr != nil {
 			res["stale"] = true
@@ -979,10 +987,13 @@ func handleSubImport(rawURL, filePath, content, name string) (map[string]any, er
 			route = fetched.Route
 			finalURL = fetched.FinalURL
 			userInfo = fetched.UserInfo
-			storedURL = sub.ResolveDeepLink(rawURL)
+			resolvedURL, deepName := sub.ResolveDeepLinkWithName(rawURL)
+			storedURL = resolvedURL
 			if name == "" {
 				if fetched.SuggestedName != "" {
 					name = fetched.SuggestedName
+				} else if deepName != "" {
+					name = deepName
 				} else {
 					name = "机场订阅 " + time.Now().Format("01-02 15:04")
 				}
@@ -1022,6 +1033,7 @@ func handleSubImport(rawURL, filePath, content, name string) (map[string]any, er
 			_ = os.Remove(subPath)
 			return nil, err
 		}
+		mihomo.ResetDelayCache(mihomo.SubScopeFromConfig(cfg))
 		var applyErrMsg string
 		if cfg.Enabled {
 			if applyErr := ApplyRuntime(cfg); applyErr != nil {
@@ -1140,6 +1152,9 @@ func handleSubRefresh(id string) (map[string]any, error) {
 		if err := config.Save(cfg); err != nil {
 			return nil, err
 		}
+		if cfg.ActiveSubID == target.ID {
+			mihomo.ResetDelayCache(mihomo.SubScopeFromConfig(cfg))
+		}
 		if cfg.Enabled && cfg.ActiveSubID == target.ID {
 			if err := ApplyRuntime(cfg); err != nil {
 				target.LastError = "节点已更新，但内核重载失败: " + err.Error()
@@ -1245,6 +1260,9 @@ func handleSubUpdate(id, name, rawURL string) (map[string]any, error) {
 		cfg.Subs[idx] = target
 		if err := config.Save(cfg); err != nil {
 			return nil, err
+		}
+		if cfg.ActiveSubID == target.ID {
+			mihomo.ResetDelayCache(mihomo.SubScopeFromConfig(cfg))
 		}
 		if cfg.Enabled && cfg.ActiveSubID == target.ID {
 			if err := ApplyRuntime(cfg); err != nil {
