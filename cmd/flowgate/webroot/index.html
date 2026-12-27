@@ -2732,6 +2732,8 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 
       <div class="qr-cam-row">
         <button class="btn outlined sm" id="qrCamToggle" type="button">使用摄像头实时扫码</button>
+        <label class="btn outlined sm" id="qrPhotoBtn" for="qrCameraFileInput" hidden><input type="file" id="qrCameraFileInput" accept="image/*" capture="environment" hidden>系统相机拍照识别</label>
+        <button class="btn outlined sm" id="qrBrowserScanBtn" type="button" hidden>跳转系统浏览器摄像头扫码</button>
         <span class="hint" id="qrCamHint">部分 Root 管理器 WebView 未开放摄像头，此时请优先选图识别</span>
       </div>
 
@@ -2857,7 +2859,10 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     qrTargetSubName: "",
     qrCamStream: null,
     qrCamTimer: 0,
-    qrDecoding: false
+    qrDecoding: false,
+    pendingQRScan: null,
+    qrFromHandoff: false,
+    qrBrowserHandoff: false
   };
 
   function $(id){ return document.getElementById(id); }
@@ -5525,6 +5530,42 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     state.qrCamTimer = setTimeout(tick, 220);
   }
 
+  async function openQRInSystemBrowser(){
+    var btn = $("qrBrowserScanBtn");
+    setBusy(btn, true, "正在打开浏览器");
+    showQRStatus("正在调用系统浏览器打开本地面板摄像头扫码…", "");
+    try {
+      var res = await call("open_qr_scanner", {
+        mode: state.qrMode,
+        sub_id: state.qrTargetSubId || "",
+        sub_name: state.qrTargetSubName || ""
+      });
+      var url = (res && res.url) ? String(res.url) : "";
+      if (res && res.launched) {
+        state.qrBrowserHandoff = true;
+        showQRStatus("已打开系统浏览器进入摄像头扫码，扫码导入/更新完成后返回本页会自动同步", "ok");
+        toast("已调用系统浏览器扫码", "ok");
+      } else {
+        var errText = (res && res.error) ? res.error : "未能自动拉起系统浏览器";
+        if (url) {
+          copyText(url).then(function(){
+            showQRStatus(errText + "。已自动复制本地扫码链接，请粘贴到 Chrome / 系统浏览器打开。", "err");
+            toast("已复制浏览器扫码链接", "ok");
+          }).catch(function(){
+            showQRStatus(errText + "。请手动在浏览器打开「设置 → 浏览器面板」中的 127.0.0.1 链接扫码。", "err");
+          });
+        } else {
+          showQRStatus(errText, "err");
+        }
+      }
+    } catch (e) {
+      showQRStatus((e && e.message) ? e.message : "调用系统浏览器失败，请改用上方相册选图识别", "err");
+      toast("调用浏览器失败", "err");
+    } finally {
+      setBusy(btn, false);
+    }
+  }
+
   function openQRScanner(mode, subId, subName){
     if (state.busy) { toast("正在处理中，请稍候"); return; }
     state.qrMode = mode === "update" ? "update" : "import";
@@ -5533,15 +5574,30 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     stopQRCamera();
     var fi = $("qrFileInput");
     if (fi) fi.value = "";
+    var cfi = $("qrCameraFileInput");
+    if (cfi) cfi.value = "";
     showQRStatus("", "");
     $("qrScanTitle").textContent = state.qrMode === "update" ? "扫码更新订阅" : "扫码导入订阅";
     $("qrScanSub").textContent = state.qrMode === "update"
       ? ("将替换「" + (state.qrTargetSubName || "当前订阅") + "」的链接并立即同步，保留原名称和设置")
       : "识别二维码后自动解析订阅链接并走现有导入流程";
-    var sup = cameraSupportInfo();
-    $("qrCamHint").textContent = sup.ok
-      ? (KSU_MODE ? "模块 WebView 通常未开放相机权限，若开启失败请直接使用上方选图识别" : "支持本地离线识别，也可点击上方选择相册截图")
-      : sup.reason;
+    var camBtn = $("qrCamToggle");
+    var photoBtn = $("qrPhotoBtn");
+    var browserBtn = $("qrBrowserScanBtn");
+    if (KSU_MODE) {
+      if (camBtn) camBtn.hidden = true;
+      if (photoBtn) photoBtn.hidden = true;
+      if (browserBtn) browserBtn.hidden = false;
+      $("qrCamHint").textContent = "KSU / Magisk 管理器本身未声明相机权限（系统设置中无相机开关），点击可自动跳转系统浏览器开启摄像头扫码，扫完返回即同步";
+    } else {
+      if (camBtn) camBtn.hidden = false;
+      if (photoBtn) photoBtn.hidden = false;
+      if (browserBtn) browserBtn.hidden = true;
+      var sup = cameraSupportInfo();
+      $("qrCamHint").textContent = sup.ok
+        ? "支持实时取景扫码，或直接调用系统相机拍照识别"
+        : (sup.reason + "；移动端也可直接点击「系统相机拍照识别」");
+    }
     openModal($("qrScanOverlay"));
   }
 
@@ -5565,8 +5621,9 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
       state.nodeTestGen++;
       await loadSubs();
       await refreshStatus(true);
-      showSubNotice("扫码更新成功：「" + (sub.name || subName || "") + "」已更新，共 " + (sub.count || 0) + " 个节点", "ok");
+      showSubNotice("扫码更新成功：「" + (sub.name || subName || "") + "」已更新，共 " + (sub.count || 0) + " 个节点" + (state.qrFromHandoff ? "（已同步至服务，可返回管理器查看）" : ""), "ok");
       toast("扫码更新成功，共 " + (sub.count || 0) + " 个节点", "ok");
+      state.qrFromHandoff = false;
     } catch (e) {
       var errMsg = "扫码识别成功，但拉取订阅失败：" + ((e && e.message) ? e.message : "请检查网络或订阅链接是否有效");
       showSubNotice(errMsg, "err");
@@ -6882,10 +6939,24 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     $("qrCancelBtn").addEventListener("click", closeQRScanner);
     $("qrScanOverlay").addEventListener("close", stopQRCamera);
     $("qrCamToggle").addEventListener("click", toggleQRCamera);
+    $("qrBrowserScanBtn").addEventListener("click", openQRInSystemBrowser);
+    $("qrCameraFileInput").addEventListener("change", function(){
+      var f = this.files && this.files[0];
+      if (f) decodeQRFile(f);
+      this.value = "";
+    });
     $("qrFileInput").addEventListener("change", function(){
       var f = this.files && this.files[0];
       if (f) decodeQRFile(f);
       this.value = "";
+    });
+    document.addEventListener("visibilitychange", function(){
+      if (document.hidden || !state.qrBrowserHandoff) return;
+      state.qrBrowserHandoff = false;
+      if (isDialogOpen($("qrScanOverlay"))) closeQRScanner();
+      loadSubs();
+      refreshStatus(true);
+      toast("已同步最新订阅状态", "ok");
     });
     $("qrFileDrop").addEventListener("dragover", function(e){
       e.preventDefault();
@@ -7176,12 +7247,29 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
   function readTokenFromUrl(){
     try {
       var u = new URL(location.href);
+      var changed = false;
       var t = u.searchParams.get("token");
       if (t) {
         state.token = t;
         try { localStorage.setItem(TOKEN_KEY, t); } catch (e) {}
         u.searchParams.delete("token");
-        history.replaceState(null, "", u.pathname + u.hash);
+        changed = true;
+      }
+      var qrMode = u.searchParams.get("qr_scan");
+      if (qrMode === "import" || qrMode === "update") {
+        state.pendingQRScan = {
+          mode: qrMode,
+          subId: u.searchParams.get("sub_id") || "",
+          subName: u.searchParams.get("sub_name") || ""
+        };
+        u.searchParams.delete("qr_scan");
+        u.searchParams.delete("sub_id");
+        u.searchParams.delete("sub_name");
+        changed = true;
+      }
+      if (changed) {
+        var qs = u.searchParams.toString();
+        history.replaceState(null, "", u.pathname + (qs ? ("?" + qs) : "") + u.hash);
       }
     } catch (e) {}
   }
@@ -7199,6 +7287,22 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
       return;
     }
     startPolling();
+    if (!KSU_MODE && state.pendingQRScan) {
+      var qrReq = state.pendingQRScan;
+      state.pendingQRScan = null;
+      switchTab("subs", true);
+      await loadSubs();
+      var resolvedName = qrReq.subName || "";
+      if (qrReq.mode === "update" && qrReq.subId) {
+        var matchedSub = (state.subs || []).find(function(s){ return s.id === qrReq.subId; });
+        if (matchedSub && matchedSub.name) resolvedName = matchedSub.name;
+      }
+      state.qrFromHandoff = true;
+      openQRScanner(qrReq.mode, qrReq.subId, resolvedName);
+      if (cameraSupportInfo().ok) {
+        toggleQRCamera();
+      }
+    }
     setTimeout(function(){
       if (!document.hidden && !state.apps && !state.appsLoading) loadApps(true);
     }, 600);

@@ -231,3 +231,44 @@ func TestAutoSelectConfigAndStructuredLogsAPI(t *testing.T) {
 		t.Fatalf("expected structured warn entry, got %s", string(entriesBytes))
 	}
 }
+
+func TestOpenQRScannerAPI(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("ASHFLOW_DATA_DIR", tmp)
+	t.Setenv("ASHFLOW_MODULE_DIR", tmp)
+
+	origOpen := openBrowserURLFn
+	origReach := panelReachableFn
+	defer func() {
+		openBrowserURLFn = origOpen
+		panelReachableFn = origReach
+	}()
+
+	var openedURL string
+	openBrowserURLFn = func(u string) error {
+		openedURL = u
+		return nil
+	}
+	panelReachableFn = func(port int) bool { return true }
+
+	resRaw, err := Dispatch("open_qr_scanner", []byte(`{"mode":"update","sub_id":"sub_1","sub_name":"Test Sub"}`))
+	if err != nil {
+		t.Fatalf("open_qr_scanner failed: %v", err)
+	}
+	res := resRaw.(map[string]any)
+	if res["launched"] != true {
+		t.Fatalf("expected launched=true, got %+v", res)
+	}
+	if !strings.HasPrefix(openedURL, "http://127.0.0.1:8077/?") ||
+		!strings.Contains(openedURL, "qr_scan=update") ||
+		!strings.Contains(openedURL, "sub_id=sub_1") ||
+		!strings.Contains(openedURL, "token=") {
+		t.Fatalf("unexpected opened URL: %q", openedURL)
+	}
+
+	// Verify failure when local panel is not listening
+	panelReachableFn = func(port int) bool { return false }
+	if _, err := Dispatch("open_qr_scanner", []byte(`{"mode":"import"}`)); err == nil {
+		t.Fatalf("expected error when panel is unreachable")
+	}
+}

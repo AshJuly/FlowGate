@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -894,6 +895,9 @@ func Dispatch(action string, rawPayload []byte) (any, error) {
 		}
 		return ReadJobStatus(req.ID)
 
+	case "open_qr_scanner":
+		return handleOpenQRScanner(rawPayload)
+
 	default:
 		return nil, fmt.Errorf("未知操作: %s", action)
 	}
@@ -1313,6 +1317,106 @@ func writeJob(rec *JobRecord) error {
 		return err
 	}
 	return config.WriteFileAtomic(jobPath(rec.ID), b, 0o600)
+}
+
+var (
+	openBrowserURLFn = launchAndroidBrowser
+	panelReachableFn = isLocalPanelListening
+)
+
+func isLocalPanelListening(port int) bool {
+	if port <= 0 {
+		port = 8077
+	}
+	conn, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", port), 400*time.Millisecond)
+	if err != nil {
+		return false
+	}
+	_ = conn.Close()
+	return true
+}
+
+func launchAndroidBrowser(targetURL string) error {
+	amBin := "/system/bin/am"
+	if _, err := os.Stat(amBin); err != nil {
+		if found, lerr := exec.LookPath("am"); lerr == nil {
+			amBin = found
+		}
+	}
+	attempts := [][]string{
+		{"start", "--user", "current", "-a", "android.intent.action.VIEW", "-d", targetURL},
+		{"start", "--user", "0", "-a", "android.intent.action.VIEW", "-d", targetURL},
+		{"start", "-a", "android.intent.action.VIEW", "-d", targetURL},
+	}
+	var lastErr error
+	for _, args := range attempts {
+		out, err := exec.Command(amBin, args...).CombinedOutput()
+		text := strings.TrimSpace(string(out))
+		if err == nil && !strings.Contains(text, "Error:") && !strings.Contains(text, "unable to resolve") {
+			return nil
+		}
+		if text != "" {
+			lastErr = fmt.Errorf("%s", text)
+		} else if err != nil {
+			lastErr = err
+		}
+	}
+	if lastErr == nil {
+		lastErr = errors.New("未找到可用的系统浏览器")
+	}
+	return lastErr
+}
+
+func handleOpenQRScanner(rawPayload []byte) (any, error) {
+	var req struct {
+		Mode    string `json:"mode"`
+		SubID   string `json:"sub_id"`
+		SubName string `json:"sub_name"`
+	}
+	_ = json.Unmarshal(rawPayload, &req)
+	mode := "import"
+	subID := strings.TrimSpace(req.SubID)
+	subName := strings.TrimSpace(req.SubName)
+	if strings.EqualFold(strings.TrimSpace(req.Mode), "update") && subID != "" {
+		mode = "update"
+	}
+
+	cfg, err := config.Load()
+	if err != nil {
+		return nil, err
+	}
+	if !cfg.PanelEnabled {
+		return nil, errors.New("浏览器面板未开启，请先在「设置 → 浏览器面板」中启用后再调用浏览器扫码")
+	}
+	port := cfg.PanelPort
+	if port <= 0 {
+		port = 8077
+	}
+	if !panelReachableFn(port) {
+		return nil, errors.New("本地面板服务未监听，请先重启 FlowGate 服务后再试")
+	}
+
+	q := url.Values{}
+	if strings.TrimSpace(cfg.PanelToken) != "" {
+		q.Set("token", strings.TrimSpace(cfg.PanelToken))
+	}
+	q.Set("qr_scan", mode)
+	if mode == "update" {
+		q.Set("sub_id", subID)
+		if subName != "" {
+			q.Set("sub_name", subName)
+		}
+	}
+	targetURL := fmt.Sprintf("http://127.0.0.1:%d/?%s", port, q.Encode())
+	res := map[string]any{
+		"url":      targetURL,
+		"launched": true,
+	}
+	if launchErr := openBrowserURLFn(targetURL); launchErr != nil {
+		res["launched"] = false
+		res["error"] = launchErr.Error()
+	}
+	return res, nil
 }
 
 func ReadJobStatus(id string) (*JobRecord, error) {
