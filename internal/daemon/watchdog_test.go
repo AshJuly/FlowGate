@@ -249,3 +249,48 @@ func TestWatchdogDetectsMidRunSoftRebootFailOpenAndRecovers(t *testing.T) {
 		t.Fatalf("expected recovery after soft-reboot settle, repairs=%d st=%+v", repairs, *st)
 	}
 }
+
+func TestWatchdogIgnoresUnrelatedAppStampAndReloadsOnlyOnTargetUIDChange(t *testing.T) {
+	cfg := config.DefaultConfig()
+	cfg.Enabled = true
+	cfg.SelectedPackages = []string{"com.example.proxied"}
+	sc, _ := newTestSelfChecker(cfg)
+
+	curStamp := "stamp-1"
+	curUIDs := []int{10145}
+	ruleApplies := 0
+	sc.AppsStamp = func() string { return curStamp }
+	sc.ResolveTargetUIDs = func(*config.Config) ([]int, map[string][]int) { return curUIDs, nil }
+	sc.ApplyRules = func(*config.Config, []int, *apps.SystemProxy) error {
+		ruleApplies++
+		return nil
+	}
+
+	// Initial baseline check -> 0 reloads
+	sc.CheckOnce()
+	if ruleApplies != 0 {
+		t.Fatalf("expected 0 reloads on baseline check, got %d", ruleApplies)
+	}
+
+	// Unrelated app updates in Play Store (packages.list mtime changes, target UIDs unchanged) -> MUST NOT reload iptables!
+	curStamp = "stamp-2"
+	sc.CheckOnce()
+	curStamp = "stamp-3"
+	sc.CheckOnce()
+	if ruleApplies != 0 {
+		t.Fatalf("unrelated package updates must NOT reload iptables, got %d reloads", ruleApplies)
+	}
+
+	// Selected app is dual-opened or reinstalled with new UID -> MUST reload iptables once!
+	curUIDs = []int{10145, 99910145}
+	sc.CheckOnce()
+	if ruleApplies != 1 {
+		t.Fatalf("expected 1 reload when target UID set changed, got %d", ruleApplies)
+	}
+
+	// Subsequent check with new UID set stays steady -> 0 extra reloads
+	sc.CheckOnce()
+	if ruleApplies != 1 {
+		t.Fatalf("expected steady UID set not to reload again, got %d", ruleApplies)
+	}
+}

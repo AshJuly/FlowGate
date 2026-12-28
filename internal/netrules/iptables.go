@@ -215,7 +215,7 @@ func Apply(cfg *config.Config, uids []int, sysProxy *apps.SystemProxy) error {
 		logx.Warn("netrules", "boot_completed 或 system_server 未就绪，已 fail-open 清理残留规则并拒绝下发新规则")
 		return ErrSystemNotReady
 	}
-	domActive := cfg.DomainProxyEnabled && len(cfg.DomainRules) > 0
+	domActive := cfg.HasWebDomainRules()
 	if len(uids) == 0 && !domActive {
 		return nil
 	}
@@ -320,7 +320,7 @@ func hookIPv6Chains(cfg *config.Config, uids []int, hasNat6, tproxy6, domActive 
 
 // BuildIPv4RestorePayload generates an atomic `iptables-restore --noflush` specification.
 func BuildIPv4RestorePayload(cfg *config.Config, uids []int, sysProxy *apps.SystemProxy) string {
-	domActive := cfg.DomainProxyEnabled && len(cfg.DomainRules) > 0
+	domActive := cfg.HasWebDomainRules()
 	bypassHost, bypassPort := validBypassProxy(cfg, sysProxy)
 
 	var b strings.Builder
@@ -416,7 +416,7 @@ func BuildIPv6RestorePayload(cfg *config.Config, uids []int, hasNat6 bool) strin
 }
 
 func buildIPv6RestorePayload(cfg *config.Config, uids []int, hasNat6, tproxy6 bool) string {
-	domActive := cfg.DomainProxyEnabled && len(cfg.DomainRules) > 0
+	domActive := cfg.HasWebDomainRules()
 	if len(uids) == 0 && !domActive {
 		return ""
 	}
@@ -565,7 +565,7 @@ func applyIPv6Fallback(cfg *config.Config, uids []int, hasNat6, tproxy6 bool) er
 	if err := execPayloadLineByLine("ip6tables", payload); err != nil {
 		return err
 	}
-	domActive := cfg.DomainProxyEnabled && len(cfg.DomainRules) > 0
+	domActive := cfg.HasWebDomainRules()
 	return hookIPv6Chains(cfg, uids, hasNat6, tproxy6, domActive)
 }
 
@@ -645,7 +645,7 @@ func CheckHealth(cfg *config.Config, hasUIDs bool) RuleHealth {
 		DNSRuleOK:     true,
 		IPv6OK:        true,
 	}
-	domActive := cfg.DomainProxyEnabled && len(cfg.DomainRules) > 0
+	domActive := cfg.HasWebDomainRules()
 	if !hasUIDs && !domActive {
 		return h
 	}

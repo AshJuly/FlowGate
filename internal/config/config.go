@@ -17,7 +17,7 @@ const (
 
 	DefaultModuleID   = "ashflow"
 	DefaultModuleName = "FlowGate 分流代理"
-	DefaultVersion    = "2.6.0"
+	DefaultVersion    = "2.7.0"
 	DefaultAuthor     = "AshJuly"
 
 	MixedPort      = 17890
@@ -80,9 +80,12 @@ type SubMeta struct {
 type Config struct {
 	ConfigVersion      int       `json:"config_version"`
 	Enabled            bool      `json:"enabled"`
+	AppRoutingMode     string    `json:"app_routing_mode,omitempty"` // "selected" (default) or "bypass"
 	SelectedPackages   []string  `json:"selected_packages"`
 	DomainProxyEnabled bool      `json:"domain_proxy_enabled"`
 	DomainRules        []string  `json:"domain_rules"`
+	DirectDomainRules  []string  `json:"direct_domain_rules,omitempty"`
+	RejectDomainRules  []string  `json:"reject_domain_rules,omitempty"`
 	IPv6               bool      `json:"ipv6"`
 	DNSIntercept       bool      `json:"dns_intercept"`
 	MemoryProfile      string    `json:"memory_profile"` // "low", "balanced", "high"
@@ -258,6 +261,10 @@ func Normalize(c *Config) {
 		c.AutoSelectThresholdMs = 5000
 	}
 
+	if c.AppRoutingMode != "bypass" {
+		c.AppRoutingMode = "selected"
+	}
+
 	seen := make(map[string]struct{}, len(c.SelectedPackages))
 	cleanPkgs := make([]string, 0, len(c.SelectedPackages))
 	for _, p := range c.SelectedPackages {
@@ -272,21 +279,54 @@ func Normalize(c *Config) {
 	}
 	c.SelectedPackages = cleanPkgs
 
-	dSeen := make(map[string]struct{}, len(c.DomainRules))
-	cleanDoms := make([]string, 0, len(c.DomainRules))
-	for _, d := range c.DomainRules {
+	c.RejectDomainRules = cleanDomainSlice(c.RejectDomainRules, nil)
+	taken := make(map[string]struct{}, len(c.RejectDomainRules)+len(c.DirectDomainRules))
+	for _, d := range c.RejectDomainRules {
+		taken[d] = struct{}{}
+	}
+	c.DirectDomainRules = cleanDomainSlice(c.DirectDomainRules, taken)
+	for _, d := range c.DirectDomainRules {
+		taken[d] = struct{}{}
+	}
+	c.DomainRules = cleanDomainSlice(c.DomainRules, taken)
+}
+
+func cleanDomainSlice(in []string, exclude map[string]struct{}) []string {
+	if len(in) == 0 {
+		return []string{}
+	}
+	dSeen := make(map[string]struct{}, len(in))
+	out := make([]string, 0, len(in))
+	for _, d := range in {
 		d = strings.ToLower(strings.TrimSpace(d))
-		d = strings.TrimLeft(d, "*.")
+		d = strings.TrimLeft(d, "+*.")
 		d = strings.TrimRight(d, ".")
 		if !ValidDomain(d) {
 			continue
 		}
+		if exclude != nil {
+			if _, skip := exclude[d]; skip {
+				continue
+			}
+		}
 		if _, ok := dSeen[d]; !ok {
 			dSeen[d] = struct{}{}
-			cleanDoms = append(cleanDoms, d)
+			out = append(out, d)
 		}
 	}
-	c.DomainRules = cleanDoms
+	return out
+}
+
+// IsBypassAppMode reports whether SelectedPackages acts as a domestic-direct bypass list
+// while all other installed non-system user apps are proxied.
+func (c *Config) IsBypassAppMode() bool {
+	return c != nil && c.AppRoutingMode == "bypass"
+}
+
+// HasWebDomainRules reports whether web-redir domain sniffing should be active.
+func (c *Config) HasWebDomainRules() bool {
+	return c != nil && c.DomainProxyEnabled &&
+		(len(c.DomainRules) > 0 || len(c.DirectDomainRules) > 0 || len(c.RejectDomainRules) > 0)
 }
 
 func EnsureDirs() error {

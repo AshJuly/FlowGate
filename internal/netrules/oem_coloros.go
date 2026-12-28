@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
 	"sort"
 	"strconv"
@@ -125,14 +126,197 @@ func BuildOEMUnblockUIDs(cfg *config.Config, selectedUIDs []int, resolvePkgs fun
 	return out
 }
 
-// ClearOEMNetBlocks checks ColorOS's OplusNetworkingControlManager for hidden cellular/network
-// blocks on FlowGate's proxied UIDs (and Google core UIDs when Google apps are selected) and
-// resets matching UIDs to POLICY_NONE (0). Safe no-op on non-ColorOS ROMs or before boot_completed.
+// ClearOEMNetBlocks checks ColorOS's OplusNetworkingControlManager and Android/HyperOS/OriginOS
+// NetworkPolicyManager restrict-background blacklists for hidden cellular/network blocks on
+// FlowGate's proxied UIDs (and Google core UIDs when Google apps are selected) and lifts them.
+// Safe no-op on unaffected ROMs or before boot_completed.
 func ClearOEMNetBlocks(cfg *config.Config, selectedUIDs []int) int {
 	if cfg == nil || !cfg.Enabled || !config.IsSystemReady() {
 		return 0
 	}
-	return clearColorOSNetBlocksWith(cfg, selectedUIDs, defaultColorOSOps())
+	cleared := clearColorOSNetBlocksWith(cfg, selectedUIDs, defaultColorOSOps())
+	cleared += clearNetPolicyBlocksWith(cfg, selectedUIDs, defaultNetPolicyOps())
+	return cleared
+}
+
+type netPolicyOps struct {
+	ListRestrictedUIDs func() ([]int, bool)
+	UnblockUID         func(uid int) error
+	ResolvePackages    func([]string) ([]int, map[string][]int)
+}
+
+func defaultNetPolicyOps() netPolicyOps {
+	return netPolicyOps{
+		ListRestrictedUIDs: func() ([]int, bool) {
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			out, err := exec.CommandContext(ctx, "cmd", "netpolicy", "list", "restrict-background-blacklist").CombinedOutput()
+			if err != nil {
+				return nil, false
+			}
+			return ParseNetPolicyUIDList(string(out)), true
+		},
+		UnblockUID: func(uid int) error {
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			uStr := strconv.Itoa(uid)
+			out, err := exec.CommandContext(ctx, "cmd", "netpolicy", "remove", "restrict-background-blacklist", uStr).CombinedOutput()
+			if err != nil {
+				return fmt.Errorf("%w (%s)", err, strings.TrimSpace(string(out)))
+			}
+			_, _ = exec.CommandContext(ctx, "cmd", "netpolicy", "add", "restrict-background-whitelist", uStr).CombinedOutput()
+			return nil
+		},
+		ResolvePackages: apps.ResolveUIDs,
+	}
+}
+
+// ParseNetPolicyUIDList parses `cmd netpolicy list restrict-background-blacklist` output
+// (e.g. "Restrict background blacklisted UIDs: 10123 10245" or newline-separated UIDs).
+func ParseNetPolicyUIDList(out string) []int {
+	if idx := strings.IndexByte(out, ':'); idx >= 0 {
+		out = out[idx+1:]
+	}
+	var uids []int
+	seen := make(map[int]struct{})
+	for _, tok := range strings.Fields(out) {
+		u, err := strconv.Atoi(strings.TrimSpace(tok))
+		if err == nil && u >= 10000 {
+			if _, ok := seen[u]; !ok {
+				seen[u] = struct{}{}
+				uids = append(uids, u)
+			}
+		}
+	}
+	sort.Ints(uids)
+	return uids
+}
+
+func clearNetPolicyBlocksWith(cfg *config.Config, selectedUIDs []int, ops netPolicyOps) int {
+	if cfg == nil || !cfg.Enabled || ops.ListRestrictedUIDs == nil || ops.UnblockUID == nil {
+		return 0
+	}
+	// Focus automatic netpolicy unblocking on Google core services (when Google apps are proxied)
+	// plus explicitly selected packages so user-configured battery/data savers on unrelated apps stay untouched.
+	var targets []int
+	if cfg.IsBypassAppMode() {
+		if ops.ResolvePackages != nil {
+			targets, _ = ops.ResolvePackages(colorosGoogleCorePackages)
+		}
+	} else {
+		targets = BuildOEMUnblockUIDs(cfg, selectedUIDs, ops.ResolvePackages)
+	}
+	if len(targets) == 0 {
+		return 0
+	}
+	want := make(map[int]struct{}, len(targets))
+	for _, u := range targets {
+		want[u] = struct{}{}
+	}
+	restricted, ok := ops.ListRestrictedUIDs()
+	if !ok || len(restricted) == 0 {
+		return 0
+	}
+	cleared := 0
+	for _, u := range restricted {
+		if _, match := want[u]; !match {
+			continue
+		}
+		if err := ops.UnblockUID(u); err != nil {
+			logx.Warn("netrules", "解除系统 netpolicy 流量限制失败", "uid", u, "err", err.Error())
+			continue
+		}
+		cleared++
+		logx.Info("netrules", "已自动解除系统 netpolicy 后台流量限制（兼容 HyperOS/MIUI/OriginOS）", "uid", u)
+	}
+	return cleared
+}
+
+// DetectOEMFirewallBlocks non-destructively inspects iptables filter rules (such as Xiaomi HyperOS/MIUI
+// `fw_OUTPUT`/`miui_*` or vivo OriginOS `oem_out`/`pem_*`) for explicit per-UID DROP/REJECT rules on
+// proxied UIDs, returning blocked UIDs so WebUI & diagnostics can alert the user clearly.
+func DetectOEMFirewallBlocks(iptablesSaveOutput string, targetUIDs []int) []int {
+	if iptablesSaveOutput == "" || len(targetUIDs) == 0 {
+		return nil
+	}
+	want := make(map[int]struct{}, len(targetUIDs))
+	for _, u := range targetUIDs {
+		if u >= 10000 {
+			want[u] = struct{}{}
+		}
+	}
+	if len(want) == 0 {
+		return nil
+	}
+	blocked := make(map[int]struct{})
+	inFilter := false
+	for _, rawLine := range strings.Split(iptablesSaveOutput, "\n") {
+		line := strings.TrimSpace(rawLine)
+		if strings.HasPrefix(line, "*") {
+			inFilter = (line == "*filter")
+			continue
+		}
+		if !inFilter || !strings.HasPrefix(line, "-A ") {
+			continue
+		}
+		// Skip FlowGate's own chains and standard Android Doze chains (`fw_dozable`, `fw_standby`, `fw_powersave`)
+		fields := strings.Fields(line)
+		if len(fields) < 4 {
+			continue
+		}
+		chain := fields[1]
+		if strings.HasPrefix(chain, "ASH_FLW_") || strings.HasPrefix(chain, "KSU_PXY_") ||
+			chain == "fw_dozable" || chain == "fw_standby" || chain == "fw_powersave" {
+			continue
+		}
+		if !strings.Contains(line, " -j DROP") && !strings.Contains(line, " -j REJECT") {
+			continue
+		}
+		for i := 0; i+1 < len(fields); i++ {
+			if fields[i] == "--uid-owner" {
+				if u, err := strconv.Atoi(fields[i+1]); err == nil {
+					if _, ok := want[u]; ok {
+						blocked[u] = struct{}{}
+					}
+				}
+			}
+		}
+	}
+	if len(blocked) == 0 {
+		return nil
+	}
+	res := make([]int, 0, len(blocked))
+	for u := range blocked {
+		res = append(res, u)
+	}
+	sort.Ints(res)
+	return res
+}
+
+// CheckLiveOEMFirewallWarnings checks live `iptables-save` on HyperOS/MIUI/OriginOS for OEM cellular blocks.
+func CheckLiveOEMFirewallWarnings(cfg *config.Config, selectedUIDs []int) []string {
+	if os.PathSeparator != '/' || cfg == nil || !cfg.Enabled || len(selectedUIDs) == 0 {
+		return nil
+	}
+	out, err := run("iptables-save", "-t", "filter")
+	if err != nil || out == "" {
+		return nil
+	}
+	targets := BuildOEMUnblockUIDs(cfg, selectedUIDs, apps.ResolveUIDs)
+	blocked := DetectOEMFirewallBlocks(out, targets)
+	if len(blocked) == 0 {
+		return nil
+	}
+	uidMap := apps.LookupAppsByUID()
+	names := make([]string, 0, len(blocked))
+	for _, u := range blocked {
+		if info, ok := uidMap[u]; ok && info.Name != "" {
+			names = append(names, info.Name)
+		} else {
+			names = append(names, fmt.Sprintf("UID %d", u))
+		}
+	}
+	return []string{fmt.Sprintf("检测到系统管家/防火墙拦截了已分流应用的联网权限（%s），若移动数据下无法访问，请在手机管家「联网控制」中放行。", strings.Join(names, "、"))}
 }
 
 func clearColorOSNetBlocksWith(cfg *config.Config, selectedUIDs []int, ops colorosNetControlOps) int {

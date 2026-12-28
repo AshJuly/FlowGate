@@ -63,11 +63,14 @@ type StatusResponse struct {
 	DownloadTotal      int64             `json:"download_total"`
 	DaemonRunning      bool              `json:"daemon_running"`
 	RulesApplied       bool              `json:"rules_applied"`
+	AppRoutingMode     string            `json:"app_routing_mode"`
 	SelectedPackages   []string          `json:"selected_packages"`
 	SelectedCount      int               `json:"selected_count"`
 	AppliedUIDCount    int               `json:"applied_uid_count"`
 	DomainProxyEnabled bool              `json:"domain_proxy_enabled"`
 	DomainRules        []string          `json:"domain_rules"`
+	DirectDomainRules  []string          `json:"direct_domain_rules"`
+	RejectDomainRules  []string          `json:"reject_domain_rules"`
 	DomainCount        int               `json:"domain_count"`
 	IPv6               bool              `json:"ipv6"`
 	DNSIntercept       bool              `json:"dns_intercept"`
@@ -187,7 +190,7 @@ func BuildStatus(cfg *config.Config) *StatusResponse {
 	coreRunning, corePID := mihomo.IsRunning()
 	daemonRunning := IsDaemonRunning()
 	rulesApplied := netrules.IsApplied()
-	uids, _ := apps.ResolveUIDs(cfg.SelectedPackages)
+	uids, _ := apps.ResolveTargetUIDs(cfg)
 	sysProxy := apps.DetectSystemProxy()
 	sysInfo := apps.GetSystemInfo()
 
@@ -234,18 +237,26 @@ func BuildStatus(cfg *config.Config) *StatusResponse {
 	if cfg.Enabled && !coreRunning {
 		warnings = append(warnings, "代理已启用，但 mihomo 内核未运行，请点击「重载」或检查内核日志。")
 	}
-	if cfg.Enabled && coreRunning && !rulesApplied && (len(uids) > 0 || (cfg.DomainProxyEnabled && len(cfg.DomainRules) > 0)) {
+	if cfg.Enabled && coreRunning && !rulesApplied && (len(uids) > 0 || cfg.HasWebDomainRules()) {
 		warnings = append(warnings, "内核已运行，但透明代理规则未生效，请点击「重载」重新下发。")
 	}
-	if cfg.Enabled && len(cfg.SelectedPackages) == 0 && !(cfg.DomainProxyEnabled && len(cfg.DomainRules) > 0) {
+	if cfg.Enabled && !cfg.IsBypassAppMode() && len(cfg.SelectedPackages) == 0 && !cfg.HasWebDomainRules() {
 		warnings = append(warnings, "尚未选择任何代理应用或网站域名。")
 	}
 	if cfg.ActiveSub() == nil && !(cfg.UseSystemProxy && sysProxy != nil) {
 		warnings = append(warnings, "尚未导入可用订阅，请在「订阅」页导入机场链接或本地配置。")
 	}
+	if oemWarns := netrules.CheckLiveOEMFirewallWarnings(cfg, uids); len(oemWarns) > 0 {
+		warnings = append(warnings, oemWarns...)
+	}
 
 	pInfo := cfg.PanelInfo()
 	urls := panelURLs(pInfo)
+	domTotal := len(cfg.DomainRules) + len(cfg.DirectDomainRules) + len(cfg.RejectDomainRules)
+	mode := cfg.AppRoutingMode
+	if mode != "bypass" {
+		mode = "selected"
+	}
 	return &StatusResponse{
 		ID:                 meta.ID,
 		Name:               meta.Name,
@@ -263,12 +274,15 @@ func BuildStatus(cfg *config.Config) *StatusResponse {
 		DownloadTotal:      downTotal,
 		DaemonRunning:      daemonRunning,
 		RulesApplied:       rulesApplied,
+		AppRoutingMode:     mode,
 		SelectedPackages:   cfg.SelectedPackages,
 		SelectedCount:      len(cfg.SelectedPackages),
 		AppliedUIDCount:    len(uids),
 		DomainProxyEnabled: cfg.DomainProxyEnabled,
 		DomainRules:        cfg.DomainRules,
-		DomainCount:        len(cfg.DomainRules),
+		DirectDomainRules:  cfg.DirectDomainRules,
+		RejectDomainRules:  cfg.RejectDomainRules,
+		DomainCount:        domTotal,
 		IPv6:               cfg.IPv6,
 		DNSIntercept:       cfg.DNSIntercept,
 		MemoryProfile:      cfg.MemoryProfile,
@@ -329,6 +343,7 @@ func panelURLs(p config.PanelConfig) []string {
 func ApplyRuntime(cfg *config.Config) error {
 	err := applyRuntime(cfg)
 	recordLastError(err)
+	SyncModulePropDescription(cfg, true)
 	return err
 }
 
@@ -346,7 +361,7 @@ func applyRuntime(cfg *config.Config) error {
 		netrules.Clear()
 		return err
 	}
-	uids, _ := apps.ResolveUIDs(cfg.SelectedPackages)
+	uids, _ := apps.ResolveTargetUIDs(cfg)
 	if err := netrules.Apply(cfg, uids, sysProxy); err != nil {
 		netrules.Clear()
 		return err
@@ -462,18 +477,24 @@ func Dispatch(action string, rawPayload []byte) (any, error) {
 
 	case "rules":
 		var req struct {
-			Packages []string `json:"packages"`
+			Packages       []string `json:"packages"`
+			AppRoutingMode *string  `json:"app_routing_mode"`
 		}
 		if err := json.Unmarshal(rawPayload, &req); err != nil {
 			return nil, err
 		}
 		return withLockedConfig(func(cfg *config.Config) (any, error) {
-			cfg.SelectedPackages = req.Packages
+			if req.Packages != nil {
+				cfg.SelectedPackages = req.Packages
+			}
+			if req.AppRoutingMode != nil {
+				cfg.AppRoutingMode = *req.AppRoutingMode
+			}
 			if err := config.Save(cfg); err != nil {
 				return nil, err
 			}
 			if cfg.Enabled {
-				domActive := cfg.DomainProxyEnabled && len(cfg.DomainRules) > 0
+				domActive := cfg.HasWebDomainRules()
 				running, _ := mihomo.IsRunning()
 				if !running || !mihomo.PortsHealthy(domActive) {
 					// 内核死了先尝试拉起（含新名单规则），拉不起来不下规则并报错。
@@ -481,7 +502,7 @@ func Dispatch(action string, rawPayload []byte) (any, error) {
 						return nil, fmt.Errorf("内核未运行且拉起失败，未下发规则: %w", err)
 					}
 				} else {
-					uids, _ := apps.ResolveUIDs(cfg.SelectedPackages)
+					uids, _ := apps.ResolveTargetUIDs(cfg)
 					sysProxy := apps.DetectSystemProxy()
 					if err := netrules.Apply(cfg, uids, sysProxy); err != nil {
 						netrules.Clear()
@@ -492,6 +513,7 @@ func Dispatch(action string, rawPayload []byte) (any, error) {
 					ResetWatchdogState()
 				}
 			}
+			SyncModulePropDescription(cfg, true)
 			return BuildStatus(cfg), nil
 		})
 
@@ -499,6 +521,8 @@ func Dispatch(action string, rawPayload []byte) (any, error) {
 		var req struct {
 			DomainProxyEnabled *bool     `json:"domain_proxy_enabled"`
 			DomainRules        *[]string `json:"domain_rules"`
+			DirectDomainRules  *[]string `json:"direct_domain_rules"`
+			RejectDomainRules  *[]string `json:"reject_domain_rules"`
 		}
 		if err := json.Unmarshal(rawPayload, &req); err != nil {
 			return nil, err
@@ -510,6 +534,12 @@ func Dispatch(action string, rawPayload []byte) (any, error) {
 			if req.DomainRules != nil {
 				cfg.DomainRules = *req.DomainRules
 			}
+			if req.DirectDomainRules != nil {
+				cfg.DirectDomainRules = *req.DirectDomainRules
+			}
+			if req.RejectDomainRules != nil {
+				cfg.RejectDomainRules = *req.RejectDomainRules
+			}
 			if err := config.Save(cfg); err != nil {
 				return nil, err
 			}
@@ -517,6 +547,61 @@ func Dispatch(action string, rawPayload []byte) (any, error) {
 				if err := ApplyRuntime(cfg); err != nil {
 					return nil, err
 				}
+			} else {
+				SyncModulePropDescription(cfg, true)
+			}
+			return BuildStatus(cfg), nil
+		})
+
+	case "domain_rule_quick":
+		var req struct {
+			Domain string `json:"domain"`
+			Target string `json:"target"` // "proxy", "direct", "reject"
+		}
+		if err := json.Unmarshal(rawPayload, &req); err != nil {
+			return nil, err
+		}
+		d := strings.ToLower(strings.TrimSpace(req.Domain))
+		d = strings.TrimLeft(d, "+*.")
+		d = strings.TrimRight(d, ".")
+		if !config.ValidDomain(d) {
+			return nil, errors.New("域名格式无效")
+		}
+		target := strings.ToLower(strings.TrimSpace(req.Target))
+		if target != "proxy" && target != "direct" && target != "reject" {
+			return nil, errors.New("规则动作必须为 proxy / direct / reject")
+		}
+		return withLockedConfig(func(cfg *config.Config) (any, error) {
+			strip := func(list []string) []string {
+				out := make([]string, 0, len(list))
+				for _, item := range list {
+					if !strings.EqualFold(item, d) {
+						out = append(out, item)
+					}
+				}
+				return out
+			}
+			cfg.DomainRules = strip(cfg.DomainRules)
+			cfg.DirectDomainRules = strip(cfg.DirectDomainRules)
+			cfg.RejectDomainRules = strip(cfg.RejectDomainRules)
+			switch target {
+			case "direct":
+				cfg.DirectDomainRules = append(cfg.DirectDomainRules, d)
+			case "reject":
+				cfg.RejectDomainRules = append(cfg.RejectDomainRules, d)
+			default:
+				cfg.DomainRules = append(cfg.DomainRules, d)
+			}
+			cfg.DomainProxyEnabled = true
+			if err := config.Save(cfg); err != nil {
+				return nil, err
+			}
+			if cfg.Enabled {
+				if err := ApplyRuntime(cfg); err != nil {
+					return nil, err
+				}
+			} else {
+				SyncModulePropDescription(cfg, true)
 			}
 			return BuildStatus(cfg), nil
 		})
@@ -791,8 +876,30 @@ func Dispatch(action string, rawPayload []byte) (any, error) {
 				return nil, err
 			}
 			ClearAutoSelectNotice(req.Node)
+			SyncModulePropDescription(cfg, true)
 			return BuildStatus(cfg), nil
 		})
+
+	case "connections":
+		cfg, err := config.Load()
+		if err != nil {
+			return nil, err
+		}
+		return mihomo.GetConnections(cfg.ControllerSecret), nil
+
+	case "connection_close":
+		cfg, err := config.Load()
+		if err != nil {
+			return nil, err
+		}
+		var req struct {
+			ID string `json:"id"`
+		}
+		_ = json.Unmarshal(rawPayload, &req)
+		if err := mihomo.CloseConnection(cfg.ControllerSecret, req.ID); err != nil {
+			return nil, err
+		}
+		return map[string]any{"closed": true}, nil
 
 	case "logs":
 		var req struct {

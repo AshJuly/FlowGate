@@ -242,7 +242,7 @@ func ExportBackup(cfg *config.Config, includeSubs bool) (*ExportBackupResult, er
 		SavedPath:    savedPath,
 		Size:         len(data),
 		AppCount:     len(cfg.SelectedPackages),
-		DomainCount:  len(cfg.DomainRules),
+		DomainCount:  len(cfg.DomainRules) + len(cfg.DirectDomainRules) + len(cfg.RejectDomainRules),
 		IncludesSubs: includeSubs,
 		SubCount:     subCount,
 	}, nil
@@ -275,10 +275,12 @@ func ImportBackup(cfg *config.Config, req ImportBackupRequest) (*ImportBackupRes
 			return nil, fmt.Errorf("备份中的应用包名无效: %q", pkg)
 		}
 	}
-	for _, d := range src.DomainRules {
-		dd := strings.TrimRight(strings.TrimLeft(strings.ToLower(strings.TrimSpace(d)), "*."), ".")
-		if dd != "" && !config.ValidDomain(dd) {
-			return nil, fmt.Errorf("备份中的域名规则无效: %q", d)
+	for _, list := range [][]string{src.DomainRules, src.DirectDomainRules, src.RejectDomainRules} {
+		for _, d := range list {
+			dd := strings.TrimRight(strings.TrimLeft(strings.ToLower(strings.TrimSpace(d)), "+*."), ".")
+			if dd != "" && !config.ValidDomain(dd) {
+				return nil, fmt.Errorf("备份中的域名规则无效: %q", d)
+			}
 		}
 	}
 	validatedSubContents := map[string]string{}
@@ -321,9 +323,18 @@ func ImportBackup(cfg *config.Config, req ImportBackupRequest) (*ImportBackupRes
 	}
 
 	if req.ImportSettings {
+		if src.AppRoutingMode != "" {
+			cfg.AppRoutingMode = src.AppRoutingMode
+		}
 		cfg.DomainProxyEnabled = src.DomainProxyEnabled
 		if len(src.DomainRules) > 0 {
 			cfg.DomainRules = append([]string{}, src.DomainRules...)
+		}
+		if len(src.DirectDomainRules) > 0 {
+			cfg.DirectDomainRules = append([]string{}, src.DirectDomainRules...)
+		}
+		if len(src.RejectDomainRules) > 0 {
+			cfg.RejectDomainRules = append([]string{}, src.RejectDomainRules...)
 		}
 		cfg.IPv6 = src.IPv6
 		cfg.DNSIntercept = src.DNSIntercept
@@ -391,7 +402,7 @@ func ImportBackup(cfg *config.Config, req ImportBackupRequest) (*ImportBackupRes
 		TotalApps:       len(cfg.SelectedPackages),
 		InstalledApps:   installedCount,
 		UninstalledApps: len(cfg.SelectedPackages) - installedCount,
-		DomainRules:     len(cfg.DomainRules),
+		DomainRules:     len(cfg.DomainRules) + len(cfg.DirectDomainRules) + len(cfg.RejectDomainRules),
 		ImportedSubs:    importedSubs,
 	}, nil
 }

@@ -299,6 +299,14 @@ func watchdogLoop(stopCh <-chan struct{}, initialSystemPID int) {
 			if interval < time.Minute {
 				interval = 5 * time.Minute
 			}
+			// Screen-off Doze power optimization: when the display is off and there are no active
+			// connections, stretch background patrol interval to 30m so radio/CPU can sleep undisturbed.
+			if !apps.IsScreenInteractive() {
+				ts := mihomo.GetTrafficStats(cfg.ControllerSecret)
+				if (ts == nil || ts.Connections == 0) && !lastAutoRun.IsZero() && time.Since(lastAutoRun) < 30*time.Minute {
+					continue
+				}
+			}
 			if !lastAutoRun.IsZero() && time.Since(lastAutoRun) < interval {
 				continue
 			}

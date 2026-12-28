@@ -148,10 +148,13 @@ input,textarea,select{-webkit-user-select:text;user-select:text;-webkit-tap-high
 ::selection{background:var(--accent-soft);color:var(--accent-text)}
 [hidden]{display:none!important}
 
+html{
+  scroll-padding-bottom:calc(108px + var(--inset-bottom));
+}
 .wrap{
   max-width:920px;
   margin:0 auto;
-  padding:0 16px calc(110px + var(--inset-bottom));
+  padding:0 16px calc(114px + var(--inset-bottom));
 }
 
 /* Frosted Glass Top Bar */
@@ -987,17 +990,21 @@ select{
 .seg::-webkit-scrollbar{display:none}
 .seg.full{display:flex;width:100%}
 .seg.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%}
-.seg.full button,.seg.two button{flex:1 0 auto}
+.seg.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));width:100%}
+.seg.full button,.seg.two button,.seg.three button{flex:1 0 auto;min-width:0}
 .seg button{
   border:0;
   background:transparent;
   color:var(--text-2);
-  padding:8px 13px;
+  padding:8px 10px;
   border-radius:11px;
   font-size:13px;
   font-weight:500;
   transition:background-color .2s var(--ease),color .2s var(--ease),box-shadow .2s var(--ease);
   white-space:nowrap;
+  min-width:0;
+  overflow:hidden;
+  text-overflow:ellipsis;
 }
 .seg button.active,.seg button[aria-selected="true"]{
   background:var(--card);
@@ -1198,6 +1205,138 @@ html[data-theme="dark"] .app-row.selected{border-color:rgba(76,141,255,0.38)}
   line-height:1;
 }
 .domain-chip button:hover{background:var(--bad-soft);color:var(--bad-text)}
+.domain-chip.direct{border-color:rgba(19,115,51,0.32);background:var(--good-soft);color:var(--good-text)}
+.domain-chip.reject{border-color:rgba(197,34,31,0.32);background:var(--bad-soft);color:var(--bad-text)}
+.domain-chip .dom-tag{
+  font-family:var(--sans);
+  font-size:10.5px;
+  font-weight:700;
+  padding:1px 6px;
+  border-radius:999px;
+  background:var(--accent-soft);
+  color:var(--accent-text);
+}
+.domain-chip.direct .dom-tag{background:rgba(19,115,51,0.16);color:var(--good-text)}
+.domain-chip.reject .dom-tag{background:rgba(197,34,31,0.16);color:var(--bad-text)}
+.domain-group-box{display:flex;flex-direction:column;gap:8px;margin-top:12px}
+.domain-group-head{font-size:12px;font-weight:600;color:var(--text-2);display:flex;align-items:center;gap:6px}
+
+.app-mode-bar{
+  display:flex;
+  flex-direction:column;
+  gap:8px;
+  padding:11px 13px;
+  border-radius:16px;
+  background:var(--surface-2);
+  border:1px solid var(--border);
+  margin-bottom:12px;
+}
+.app-mode-bar .seg{background:var(--surface-3)}
+.app-mode-bar .d{font-size:12px;color:var(--text-2);line-height:1.45}
+
+/* Live Connections Panel */
+.ov-mini.clickable{cursor:pointer;transition:transform .16s var(--ease),background-color .18s var(--ease)}
+.ov-mini.clickable:active{transform:scale(0.98)}
+.conn-list{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+.conn-row{
+  display:flex;
+  flex-direction:column;
+  gap:7px;
+  padding:11px 13px;
+  border-radius:16px;
+  background:var(--surface-2);
+  border:1px solid var(--border);
+  min-width:0;
+}
+.conn-top{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;min-width:0}
+.conn-host{
+  flex:1 1 0;
+  min-width:0;
+  font-family:var(--mono);
+  font-size:12.5px;
+  font-weight:600;
+  color:var(--text);
+  overflow-wrap:anywhere;
+  word-break:break-word;
+  line-height:1.38;
+}
+.conn-badges{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;max-width:100%}
+.conn-pill{
+  display:inline-block;
+  flex:0 1 auto;
+  min-width:0;
+  max-width:100%;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  font-size:11px;
+  font-weight:600;
+  padding:2px 8px;
+  border-radius:999px;
+  background:var(--surface-3);
+  color:var(--text-2);
+  white-space:nowrap;
+  vertical-align:middle;
+}
+.conn-pill.proxy{background:var(--accent-soft);color:var(--accent-text)}
+.conn-pill.direct{background:var(--good-soft);color:var(--good-text)}
+.conn-pill.reject{background:var(--bad-soft);color:var(--bad-text)}
+.conn-meta{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  flex-wrap:wrap;
+  font-size:11.5px;
+  color:var(--text-2);
+}
+.conn-meta-left{display:flex;align-items:center;gap:7px;flex-wrap:wrap;min-width:0}
+.conn-app{
+  display:inline-flex;
+  align-items:center;
+  gap:5px;
+  padding:2px 8px;
+  border-radius:8px;
+  background:var(--surface-3);
+  color:var(--text);
+  font-weight:500;
+  max-width:220px;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+.conn-app img{width:14px;height:14px;border-radius:3px;flex:none}
+.conn-quick{display:inline-flex;align-items:center;gap:5px;flex-wrap:wrap}
+.conn-qbtn{
+  border:1px solid var(--border-strong);
+  background:var(--surface);
+  color:var(--text-2);
+  border-radius:8px;
+  padding:3px 8px;
+  font-size:11px;
+  font-weight:600;
+  cursor:pointer;
+  min-height:26px;
+}
+.conn-qbtn:hover{background:var(--surface-3);color:var(--text)}
+.conn-close{
+  width:24px;
+  height:24px;
+  border:0;
+  border-radius:50%;
+  background:var(--surface-3);
+  color:var(--text-2);
+  display:grid;
+  place-items:center;
+  flex:none;
+  cursor:pointer;
+  padding:0;
+  font-size:14px;
+  line-height:1;
+}
+.conn-close:hover{background:var(--bad-soft);color:var(--bad-text)}
+.subs-wide-grid,.subs-right-col,.ov-wide-pair{display:flex;flex-direction:column;gap:12px}
+.subs-wide-grid > .card,.subs-right-col > .card,.ov-wide-pair > .card{margin-top:0}
+.ov-wide-pair{margin-top:12px}
 
 /* Floating Save Bar */
 .savebar{
@@ -1764,6 +1903,22 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
   .hero-title{font-size:25px}
   dialog.m3-modal{margin:auto;border-radius:26px;max-height:82dvh;padding-bottom:0}
 }
+@media(min-width:900px){
+  .wrap{max-width:1080px;padding:0 28px calc(120px + var(--inset-bottom))}
+  .savebar{max-width:1024px}
+  .subs-wide-grid{
+    display:grid;
+    grid-template-columns:minmax(0,1fr) minmax(0,1.12fr);
+    gap:16px;
+    align-items:start;
+  }
+  .ov-wide-pair{
+    display:grid;
+    grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);
+    gap:14px;
+    align-items:stretch;
+  }
+}
 @media(max-width:420px){
   .head-actions .pill{display:none}
   .card{padding:15px}
@@ -1870,12 +2025,12 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 
         <div class="ov-side">
           <div class="ov-mini">
-            <div class="k">接管应用</div>
+            <div class="k" id="statAppsLabel">接管应用</div>
             <div class="v" id="statApps">0</div>
             <div class="s" id="statAppsSub">按 UID 分流</div>
           </div>
-          <div class="ov-mini" id="statConnsCard">
-            <div class="k">活跃连接</div>
+          <div class="ov-mini clickable" id="statConnsCard" role="button" tabindex="0" title="点击查看实时活跃连接与命中规则">
+            <div class="k">活跃连接 ›</div>
             <div class="v" id="statConns">0</div>
             <div class="s" id="statRulesSub">mihomo 内核</div>
           </div>
@@ -1920,41 +2075,43 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
         <button class="btn sm ghost" id="btnNodeRefresh" type="button" title="刷新节点">刷新</button>
       </div>
 
-      <div class="card ov-section-gap">
-        <h2><span class="h2-l">实时速率</span></h2>
-        <div class="ov-speed-grid">
-          <div class="ov-speed-cell down">
-            <div class="k"><span class="arrow">↓</span><span>下行速率</span></div>
-            <div class="v" id="statSpeedDown">—</div>
-          </div>
-          <div class="ov-speed-cell up">
-            <div class="k"><span class="arrow">↑</span><span>上行速率</span></div>
-            <div class="v" id="statSpeedUp">—</div>
+      <div class="ov-wide-pair">
+        <div class="card">
+          <h2><span class="h2-l">实时速率</span></h2>
+          <div class="ov-speed-grid">
+            <div class="ov-speed-cell down">
+              <div class="k"><span class="arrow">↓</span><span>下行速率</span></div>
+              <div class="v" id="statSpeedDown">—</div>
+            </div>
+            <div class="ov-speed-cell up">
+              <div class="k"><span class="arrow">↑</span><span>上行速率</span></div>
+              <div class="v" id="statSpeedUp">—</div>
+            </div>
           </div>
         </div>
-      </div>
 
-      <div class="card ov-section-gap">
-        <div class="ov-info-list">
-          <div class="ov-info-item">
-            <div class="ov-info-k">当前订阅</div>
-            <div class="ov-info-v" id="statSubName">未导入</div>
-          </div>
-          <div class="ov-info-item">
-            <div class="ov-info-k">节点数量</div>
-            <div class="ov-info-v" id="statSubCount">—</div>
-          </div>
-          <div class="ov-info-item">
-            <div class="ov-info-k">累计流量</div>
-            <div class="ov-info-v" id="statSpeedTotal">↑ — · ↓ —</div>
-          </div>
-          <div class="ov-info-item">
-            <div class="ov-info-k">DNS 防护</div>
-            <div class="ov-info-v" id="statDNSInfo">—</div>
-          </div>
-          <div class="ov-info-item">
-            <div class="ov-info-k">规则引擎</div>
-            <div class="ov-info-v" id="statRulesInfo">—</div>
+        <div class="card">
+          <div class="ov-info-list">
+            <div class="ov-info-item">
+              <div class="ov-info-k">当前订阅</div>
+              <div class="ov-info-v" id="statSubName">未导入</div>
+            </div>
+            <div class="ov-info-item">
+              <div class="ov-info-k">节点数量</div>
+              <div class="ov-info-v" id="statSubCount">—</div>
+            </div>
+            <div class="ov-info-item">
+              <div class="ov-info-k">累计流量</div>
+              <div class="ov-info-v" id="statSpeedTotal">↑ — · ↓ —</div>
+            </div>
+            <div class="ov-info-item">
+              <div class="ov-info-k">DNS 防护</div>
+              <div class="ov-info-v" id="statDNSInfo">—</div>
+            </div>
+            <div class="ov-info-item">
+              <div class="ov-info-k">规则引擎</div>
+              <div class="ov-info-v" id="statRulesInfo">—</div>
+            </div>
           </div>
         </div>
       </div>
@@ -1983,12 +2140,20 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
       </div>
 
       <div class="card">
-        <div class="seg two" id="ruleModeSeg" role="tablist" aria-label="分流模式">
+        <div class="seg three" id="ruleModeSeg" role="tablist" aria-label="分流模式">
           <button type="button" role="tab" aria-selected="true" data-rule-mode="apps" class="active">按应用分流</button>
           <button type="button" role="tab" aria-selected="false" data-rule-mode="domains">按网站域名</button>
+          <button type="button" role="tab" aria-selected="false" data-rule-mode="conns">活跃连接</button>
         </div>
 
         <div class="mt12" id="rulePane-apps">
+          <div class="app-mode-bar">
+            <div class="seg two" id="appRoutingModeSeg" role="tablist" aria-label="应用分流策略">
+              <button type="button" role="tab" aria-selected="true" data-app-mode="selected" class="active">白名单代理</button>
+              <button type="button" role="tab" aria-selected="false" data-app-mode="bypass">反选绕过</button>
+            </div>
+            <div class="d" id="appRoutingModeDesc">白名单模式：仅下方勾选的应用走代理节点，其余应用保持本机直连。</div>
+          </div>
           <div class="toolbar">
             <div class="search">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
@@ -2004,12 +2169,17 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
             </div>
             <label class="mini-check"><input type="checkbox" id="onlySelected"> 仅看已选</label>
           </div>
-          <div class="chips">
-            <button class="chip" id="addGoogle">+ Google 服务</button>
-            <button class="chip" id="selectVisible">全选当前</button>
-            <button class="chip" id="deselectVisible">取消当前</button>
-            <button class="chip" id="invertVisible">反选当前</button>
-            <button class="chip" id="clearAll">清空已选</button>
+          <div class="chips" id="presetChips">
+            <button class="chip" id="addGoogle" type="button">+ Google 套件</button>
+            <button class="chip" data-preset="ai" type="button">+ AI 助手</button>
+            <button class="chip" data-preset="social" type="button">+ 社交通讯</button>
+            <button class="chip" data-preset="media" type="button">+ 流媒体与浏览器</button>
+            <button class="chip" data-preset="game" type="button">+ 游戏与开发</button>
+            <button class="chip" data-preset="cn" type="button">+ 常用国内直连</button>
+            <button class="chip" id="selectVisible" type="button">全选当前</button>
+            <button class="chip" id="deselectVisible" type="button">取消当前</button>
+            <button class="chip" id="invertVisible" type="button">反选当前</button>
+            <button class="chip" id="clearAll" type="button">清空已选</button>
             <button class="chip" id="refreshAppsBtn" type="button">刷新列表</button>
           </div>
           <div class="hint mt8" id="appsHint"></div>
@@ -2020,8 +2190,8 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
           <div class="form">
             <div class="domain-toggle-box" id="domainToggleBox">
               <div>
-                <div class="t">按网站域名自动分流</div>
-                <div class="d">开启后，手机任意浏览器或 App 访问下方配置的网站域名时自动走代理节点，未匹配域名走本机网络直连。</div>
+                <div class="t">按网站域名三态分流</div>
+                <div class="d">支持配置「走代理」「强制直连白名单（使用国内 DNS）」与「拦截域名」，对已接管应用及浏览器均生效。</div>
               </div>
               <label class="switch" title="启用网站域名分流">
                 <input id="domainProxyToggle" type="checkbox" aria-label="启用网站域名分流">
@@ -2030,25 +2200,50 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
             </div>
 
             <div class="field">
-              <label for="domainInput">添加网站域名（支持一次输入多个，用空格或逗号分隔）</label>
+              <label for="domainInput">添加域名规则（支持空格或逗号分隔多个域名）</label>
+              <div class="seg three" id="domainTargetSeg" role="tablist" aria-label="域名规则动作" style="margin-bottom:8px">
+                <button type="button" role="tab" aria-selected="true" data-dom-target="proxy" class="active">走代理</button>
+                <button type="button" role="tab" aria-selected="false" data-dom-target="direct">强制直连</button>
+                <button type="button" role="tab" aria-selected="false" data-dom-target="reject">拦截域名</button>
+              </div>
               <div class="input-row">
                 <input class="input" id="domainInput" placeholder="例如：github.com x.com youtube.com" autocomplete="off" spellcheck="false">
                 <button class="btn primary" id="addDomainBtn" type="button">添加</button>
               </div>
-              <div class="hint">配置 <code>github.com</code> 时会自动联动项目中下载文件（Release 附件、源码 ZIP、Raw、LFS 及 S3 直链）走节点流量；<code>x.com</code> / <code>youtube.com</code> / <code>www.google.com.hk</code> 亦自动联动媒体与资源域名。</div>
+              <div class="hint"><code>github.com</code> / <code>x.com</code> / <code>youtube.com</code> / <code>www.google.com.hk</code> / <code>chatgpt.com</code> 走代理时会自动联动静态资源与媒体域名；强制直连域名自动走国内 DoH 解析。</div>
             </div>
 
             <div>
               <div class="row" style="justify-content:space-between">
-                <span class="hint">已配置域名（匹配自身及所有子域名）：<b id="domainCountBadge">0</b> 条</span>
+                <span class="hint">已配置域名（匹配自身及所有子域名）：共 <b id="domainCountBadge">0</b> 条</span>
                 <div class="row">
                   <button class="btn sm ghost" id="resetDefaultDomains" type="button">恢复默认</button>
-                  <button class="btn sm ghost" id="clearDomainsBtn" type="button">清空</button>
+                  <button class="btn sm ghost" id="clearDomainsBtn" type="button">清空全部</button>
                 </div>
               </div>
-              <div class="domain-chips" id="domainChips"></div>
+              <div id="domainChips"></div>
             </div>
           </div>
+        </div>
+
+        <div class="mt12" id="rulePane-conns" hidden>
+          <div class="toolbar">
+            <div class="search">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+              <input id="connSearch" type="text" placeholder="搜索域名、目标 IP、应用或规则" autocomplete="off" spellcheck="false">
+            </div>
+            <div class="seg" id="connActionSeg" role="tablist" aria-label="连接类型筛选">
+              <button type="button" data-conn-filter="all" class="active">全部</button>
+              <button type="button" data-conn-filter="proxy">代理</button>
+              <button type="button" data-conn-filter="direct">直连</button>
+              <button type="button" data-conn-filter="reject">拦截</button>
+            </div>
+            <button class="btn sm" id="connPauseBtn" type="button">暂停</button>
+            <button class="btn sm" id="connRefreshBtn" type="button">刷新</button>
+            <button class="btn sm danger" id="connCloseAllBtn" type="button">断开全部</button>
+          </div>
+          <div class="hint mt8" id="connSummary">实时展示 mihomo 活跃连接、归属应用与命中规则，可一键将域名加入代理、直连或拦截。</div>
+          <div class="conn-list" id="connList"><div class="empty">正在读取活跃连接…</div></div>
         </div>
       </div>
       <div class="savebar" id="savebar" hidden>
@@ -2070,6 +2265,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
         </div>
       </div>
 
+      <div class="subs-wide-grid">
       <div class="card">
         <h2><span class="h2-l">添加订阅</span></h2>
         <div class="form">
@@ -2142,17 +2338,20 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
         </div>
       </div>
 
-      <div class="card">
-        <h2><span class="h2-l">已导入的订阅</span><span class="sub" id="subsCount">—</span></h2>
-        <div id="subsList" class="form"><div class="empty">正在读取…</div></div>
-      </div>
-
-      <div class="card">
-        <h2><span class="h2-l">说明</span></h2>
-        <div class="hint">
-          支持在线订阅链接、手机本地配置文件（.yaml / .yml / .txt / .conf / .json）以及手动粘贴，导入时会先通过 mihomo 校验，失败不会覆盖当前配置。<br>
-          点击「使用」立即热重载内核切换订阅，无需重建分流规则；在线订阅每 24 小时自动检查更新一次。
+      <div class="subs-right-col">
+        <div class="card">
+          <h2><span class="h2-l">已导入的订阅</span><span class="sub" id="subsCount">—</span></h2>
+          <div id="subsList" class="form"><div class="empty">正在读取…</div></div>
         </div>
+
+        <div class="card">
+          <h2><span class="h2-l">说明</span></h2>
+          <div class="hint">
+            支持在线订阅链接、二维码扫描/截图识别、手机本地配置文件（.yaml / .yml / .txt / .conf / .json）以及手动粘贴，导入时会先通过 mihomo 校验，失败不会覆盖当前配置。<br>
+            点击「使用」立即热重载内核切换订阅，无需重建分流规则；在线订阅每 24 小时自动检查更新一次。
+          </div>
+        </div>
+      </div>
       </div>
     </section>
 
@@ -2776,6 +2975,35 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     "com.google.android.dialer","com.google.android.apps.messaging","com.google.android.apps.translate",
     "com.google.android.apps.walletnfcrel","com.google.android.keep"
   ];
+  var APP_PRESETS = {
+    google: {name: "Google 套件", pkgs: GOOGLE_PRESET},
+    ai: {name: "AI 助手", pkgs: [
+      "com.openai.chatgpt","com.anthropic.claude","com.google.android.apps.bard",
+      "ai.perplexity.app.android","ai.x.grok","com.microsoft.copilot","com.poe.android"
+    ]},
+    social: {name: "社交通讯", pkgs: [
+      "org.telegram.messenger","org.telegram.messenger.web","tw.nekomimi.nekogram","org.thunderdog.challegram",
+      "com.twitter.android","com.discord","com.instagram.android","com.instagram.barcelona",
+      "com.whatsapp","com.facebook.katana","com.facebook.orca","com.reddit.frontpage",
+      "jp.naver.line.android","org.thoughtcrime.securesms"
+    ]},
+    media: {name: "流媒体与浏览器", pkgs: [
+      "com.google.android.youtube","app.revanced.android.youtube","com.google.android.apps.youtube.music",
+      "com.spotify.music","com.netflix.mediaclient","tv.twitch.android.app",
+      "com.zhiliaoapp.musically","com.ss.android.ugc.trill",
+      "com.android.chrome","org.mozilla.firefox","com.microsoft.emmx","com.brave.browser"
+    ]},
+    game: {name: "游戏与开发", pkgs: [
+      "com.github.android","com.valvesoftware.android.steam.community","com.scee.psxandroid",
+      "com.microsoft.xboxone.smartglass","com.nintendo.znca","com.epicgames.portal"
+    ]},
+    cn: {name: "常用国内应用", pkgs: [
+      "com.tencent.mm","com.tencent.mobileqq","com.eg.android.AlipayGphone","com.taobao.taobao",
+      "com.jingdong.app.mall","com.xunmeng.pinduoduo","com.ss.android.ugc.aweme","tv.danmaku.bili",
+      "com.xingin.xhs","com.sankuai.meituan","me.ele","com.autonavi.minimap","com.baidu.BaiduMap",
+      "com.netease.cloudmusic","com.tencent.qqmusic","com.Coolapk.market","com.unionpay","com.sdu.didi.psnger"
+    ]}
+  };
   var DEFAULT_DOMAINS = ["github.com", "x.com", "youtube.com", "www.google.com.hk"];
   var state = {
     status: null,
@@ -2825,7 +3053,14 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     nodeLoading: false,
     subMode: "url",
     ruleMode: "apps",
+    appRoutingMode: "selected",
+    domainTarget: "proxy",
     domainBusy: false,
+    connData: null,
+    connLoading: false,
+    connPaused: false,
+    connFilter: "all",
+    connQuery: "",
     pickedFileName: "",
     pickedFileContent: "",
     localFiles: null,
@@ -3164,7 +3399,8 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     else text.textContent = "内核异常";
     var sub = st.active_sub ? (st.active_sub.name + " · " + st.active_sub.count + " 节点") :
       (st.system_proxy && st.system_proxy.host ? "系统代理回退" : "未配置代理源");
-    $("brandSub").textContent = st.selected_count + " 个应用 · " + sub;
+    var appWord = st.app_routing_mode === "bypass" ? ("绕过 " + st.selected_count + " 个应用") : (st.selected_count + " 个应用");
+    $("brandSub").textContent = appWord + " · " + sub;
     $("masterToggle").checked = !!st.enabled;
   }
 
@@ -3289,14 +3525,16 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     renderTelemetry(st);
 
     var domOn = !!(st.domain_proxy_enabled && (st.domain_count || 0) > 0);
+    var isBypass = st.app_routing_mode === "bypass";
+    if ($("statAppsLabel")) $("statAppsLabel").textContent = isBypass ? "绕过应用" : "接管应用";
     $("statApps").textContent = String(st.selected_count || 0);
     $("statAppsSub").textContent = domOn
-      ? ("含 " + st.domain_count + " 个域名")
-      : (st.selected_count ? "按 UID 分流" : "暂未选择");
+      ? ("含 " + st.domain_count + " 条域名规则")
+      : (isBypass ? ("已接管 " + (st.applied_uid_count || 0) + " UID") : (st.selected_count ? "按 UID 分流" : "暂未选择"));
 
     var connsCard = $("statConnsCard");
     if (connsCard) {
-      connsCard.className = "ov-mini" + (st.enabled ? (st.rules_applied ? " good" : " bad") : "");
+      connsCard.className = "ov-mini clickable" + (st.enabled ? (st.rules_applied ? " good" : " bad") : "");
     }
     $("statRulesSub").textContent = st.core_running
       ? (st.rules_applied ? "规则已生效" : "规则未生效")
@@ -3456,9 +3694,25 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     if (state.tab === "settings") { renderRuntimeInfo(); renderSettingsToggles(); }
   }
 
+  function syncAppRoutingModeUI(){
+    var mode = state.appRoutingMode === "bypass" ? "bypass" : "selected";
+    syncSegTabs("#appRoutingModeSeg button", "data-app-mode", mode);
+    var desc = $("appRoutingModeDesc");
+    if (desc) {
+      desc.textContent = mode === "bypass"
+        ? "反选模式：下方勾选的国内应用保持直连，其余用户应用自动走代理（Android 系统核心与 Root 管理器已自动豁免防死锁）。"
+        : "白名单模式：仅下方勾选的应用走代理节点，其余应用保持本机直连。";
+    }
+  }
+
   function updateSelectedFromStatus(){
     var st = state.status;
     if (!st) return;
+    var nextMode = st.app_routing_mode === "bypass" ? "bypass" : "selected";
+    if (!state.dirty) {
+      state.appRoutingMode = nextMode;
+      syncAppRoutingModeUI();
+    }
     var next = new Set(st.selected_packages || []);
     var changed = !setsEqual(state.selected, next);
     state.selected = next;
@@ -3472,6 +3726,10 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 
   function updateSavebar(){
     $("saveCount").textContent = String(state.selected.size);
+    var infoEl = $("savebar") ? $("savebar").querySelector(".info") : null;
+    if (infoEl) {
+      infoEl.innerHTML = (state.appRoutingMode === "bypass" ? "绕过直连 " : "已选代理 ") + '<b id="saveCount">' + state.selected.size + '</b> 个应用';
+    }
     var show = state.dirty && state.tab === "apps" && state.ruleMode === "apps";
     $("savebar").hidden = !show;
     $("savebar").style.display = show ? "" : "none";
@@ -3486,43 +3744,66 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     var at = s.indexOf("@");
     if (at >= 0) s = s.slice(at + 1);
     s = s.split(":")[0];
-    s = s.replace(/^[*.\s]+/, "").replace(/\.+$/, "");
-    if (s.length < 3 || s.indexOf(".") < 0 || !/^[a-z0-9.-]+$/.test(s)) return "";
+    s = s.replace(/^[+*.\s]+/, "").replace(/\.+$/, "");
+    if (s.length < 4 || s.indexOf(".") < 0 || !/^[a-z0-9.-]+$/.test(s)) return "";
     return s;
   }
 
   function switchRuleMode(mode){
-    state.ruleMode = mode === "domains" ? "domains" : "apps";
+    state.ruleMode = (mode === "domains" || mode === "conns") ? mode : "apps";
     syncSegTabs("#ruleModeSeg button", "data-rule-mode", state.ruleMode);
     $("rulePane-apps").hidden = state.ruleMode !== "apps";
     $("rulePane-domains").hidden = state.ruleMode !== "domains";
+    $("rulePane-conns").hidden = state.ruleMode !== "conns";
     if (state.ruleMode === "domains") renderDomains();
+    if (state.ruleMode === "conns") loadConnections(false);
     updateSavebar();
+  }
+
+  function currentDomainsByKind(kind){
+    var st = state.status || {};
+    if (kind === "direct") return (st.direct_domain_rules || []).slice();
+    if (kind === "reject") return (st.reject_domain_rules || []).slice();
+    return (st.domain_rules || []).slice();
+  }
+
+  function renderDomainGroupHTML(title, kind, tagText, list){
+    if (!list.length) return "";
+    var cls = kind === "direct" ? " direct" : (kind === "reject" ? " reject" : "");
+    var chips = list.map(function(d){
+      return '<span class="domain-chip' + cls + '"><span class="dom-tag">' + esc(tagText) + '</span><span>' + esc(d) + '</span><button type="button" data-del-domain="' + attr(d) + '" data-del-kind="' + attr(kind) + '" title="移除">×</button></span>';
+    }).join("");
+    return '<div class="domain-group-box"><div class="domain-group-head">' + esc(title) + '（' + list.length + '）</div><div class="domain-chips" style="margin-top:0">' + chips + '</div></div>';
   }
 
   function renderDomains(){
     var st = state.status;
     if (!st) return;
     var enabled = !!st.domain_proxy_enabled;
-    var list = st.domain_rules || [];
+    var proxyList = st.domain_rules || [];
+    var directList = st.direct_domain_rules || [];
+    var rejectList = st.reject_domain_rules || [];
+    var total = proxyList.length + directList.length + rejectList.length;
     var toggle = $("domainProxyToggle");
     if (toggle && document.activeElement !== toggle) toggle.checked = enabled;
     var box = $("domainToggleBox");
     if (box) box.className = "domain-toggle-box" + (enabled ? " on" : "");
     var cnt = $("domainCountBadge");
-    if (cnt) cnt.textContent = String(list.length);
+    if (cnt) cnt.textContent = String(total);
+    syncSegTabs("#domainTargetSeg button", "data-dom-target", state.domainTarget || "proxy");
     var chips = $("domainChips");
     if (!chips) return;
-    if (!list.length) {
-      chips.innerHTML = '<div class="hint">暂无配置域名，可点击「恢复默认」或手动输入域名。</div>';
+    if (!total) {
+      chips.innerHTML = '<div class="hint mt8">暂无配置域名，可选择上方「走代理 / 强制直连 / 拦截域名」后输入域名，或点击「恢复默认」。</div>';
       return;
     }
-    chips.innerHTML = list.map(function(d){
-      return '<span class="domain-chip"><span>' + esc(d) + '</span><button type="button" data-del-domain="' + attr(d) + '" title="移除">×</button></span>';
-    }).join("");
+    chips.innerHTML =
+      renderDomainGroupHTML("走代理域名", "proxy", "代理", proxyList) +
+      renderDomainGroupHTML("强制直连白名单", "direct", "直连", directList) +
+      renderDomainGroupHTML("已拦截域名", "reject", "拦截", rejectList);
   }
 
-  async function saveDomainConfig(enabled, domains, msg){
+  async function saveDomainConfig(enabled, proxyDomains, msg, directDomains, rejectDomains){
     if (state.domainBusy) { toast("正在保存域名规则，请稍候"); return; }
     state.domainBusy = true;
     var toggle = $("domainProxyToggle");
@@ -3530,13 +3811,16 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     try {
       var payload = {};
       if (enabled !== undefined && enabled !== null) payload.domain_proxy_enabled = !!enabled;
-      if (domains !== undefined && domains !== null) payload.domain_rules = domains;
+      if (proxyDomains !== undefined && proxyDomains !== null) payload.domain_rules = proxyDomains;
+      if (directDomains !== undefined && directDomains !== null) payload.direct_domain_rules = directDomains;
+      if (rejectDomains !== undefined && rejectDomains !== null) payload.reject_domain_rules = rejectDomains;
       var st = KSU_MODE
         ? await runSubJob("domain_rules", payload)
         : await call("domain_rules", payload);
       if (st && typeof st.enabled !== "undefined") state.status = st;
       renderDomains();
       renderHeader();
+      if (state.tab === "overview") renderOverview();
       toast(msg || "网站域名规则已更新", "ok");
     } catch (e) {
       toast(e.message || "保存域名规则失败", "err");
@@ -3548,27 +3832,143 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
   }
 
   function currentDomains(){
-    return (state.status && state.status.domain_rules) ? state.status.domain_rules.slice() : [];
+    return currentDomainsByKind("proxy");
   }
 
   function addDomainsFromInput(){
     var raw = $("domainInput").value;
     var parts = raw.split(/[\s,，;；]+/);
-    var existing = new Set(currentDomains());
+    var kind = state.domainTarget || "proxy";
+    var proxySet = new Set(currentDomainsByKind("proxy"));
+    var directSet = new Set(currentDomainsByKind("direct"));
+    var rejectSet = new Set(currentDomainsByKind("reject"));
+    var targetSet = kind === "direct" ? directSet : (kind === "reject" ? rejectSet : proxySet);
     var added = 0;
     var invalid = [];
     parts.forEach(function(p){
       if (!p) return;
       var d = normalizeDomainInput(p);
       if (!d) { invalid.push(p); return; }
-      if (!existing.has(d)) { existing.add(d); added++; }
+      if (!targetSet.has(d)) {
+        proxySet.delete(d);
+        directSet.delete(d);
+        rejectSet.delete(d);
+        targetSet.add(d);
+        added++;
+      }
     });
     if (!added) {
-      toast(invalid.length ? ("无效域名：" + invalid[0]) : "这些域名已在列表中", "err");
+      toast(invalid.length ? ("无效域名：" + invalid[0]) : "这些域名已在当前规则分组中", "err");
       return;
     }
     $("domainInput").value = "";
-    saveDomainConfig(null, Array.from(existing), "已添加 " + added + " 个网站域名");
+    var labelMap = {proxy: "走代理", direct: "强制直连", reject: "拦截"};
+    saveDomainConfig(true, Array.from(proxySet), "已添加 " + added + " 个" + (labelMap[kind] || "") + "域名", Array.from(directSet), Array.from(rejectSet));
+  }
+
+  /* Live Connections & 1-Tap Domain Rule */
+  async function loadConnections(silent){
+    if (state.connLoading) return;
+    state.connLoading = true;
+    try {
+      var data = await call("connections");
+      state.connData = data || {core_running: false, total: 0, connections: []};
+      renderConnections();
+    } catch (e) {
+      if (!silent && $("connList")) {
+        $("connList").innerHTML = '<div class="empty"><b>读取活跃连接失败</b>' + esc(e.message || "") + '</div>';
+      }
+    } finally {
+      state.connLoading = false;
+    }
+  }
+
+  function renderConnections(){
+    var box = $("connList");
+    var sum = $("connSummary");
+    if (!box) return;
+    var d = state.connData;
+    if (!d || !d.core_running) {
+      if (sum) sum.textContent = "代理内核当前未运行，启用代理后可实时查看所有连接与命中规则。";
+      box.innerHTML = '<div class="empty"><b>代理内核未运行</b>启用服务后即可在此观测实时连接并一键加规则</div>';
+      return;
+    }
+    var q = (state.connQuery || "").trim().toLowerCase();
+    var flt = state.connFilter || "all";
+    var all = d.connections || [];
+    var filtered = all.filter(function(c){
+      if (flt !== "all" && c.action !== flt) return false;
+      if (!q) return true;
+      var hay = ((c.host || "") + " " + (c.dest_ip || "") + " " + (c.app_name || "") + " " + (c.package || "") + " " + (c.chain || "") + " " + (c.rule || "")).toLowerCase();
+      return hay.indexOf(q) >= 0;
+    });
+    if (sum) {
+      sum.textContent = "当前活跃 " + (d.total || all.length) + " 条连接（显示 " + filtered.length + " 条） · 累计 ↑ " + fmtBytes(d.upload_total || 0) + " / ↓ " + fmtBytes(d.download_total || 0) + (state.connPaused ? " · 已暂停自动刷新" : " · 每 3 秒自动刷新");
+    }
+    if (!filtered.length) {
+      box.innerHTML = '<div class="empty"><b>' + (all.length ? "没有匹配的活跃连接" : "当前暂无活跃连接") + '</b>' + (all.length ? "可调整上方筛选条件或搜索词" : "打开被接管的应用或网页后连接将实时显示在此处") + '</div>';
+      return;
+    }
+    box.innerHTML = filtered.map(function(c){
+      var hostPort = (c.host || c.dest_ip || "未知目标") + (c.dest_port ? (":" + c.dest_port) : "");
+      var actCls = c.action === "direct" ? "direct" : (c.action === "reject" ? "reject" : "proxy");
+      var actLabel = c.action === "direct" ? "直连 DIRECT" : (c.action === "reject" ? "拦截 REJECT" : ("代理 · " + (c.chain || "节点")));
+      var appBadge = "";
+      if (c.app_name || c.package) {
+        var ic = (c.app_icon && c.package) ? ('<img src="' + attr(iconURL(c.package)) + '" alt="" loading="lazy" onerror="this.style.display=\'none\'">') : "";
+        appBadge = '<span class="conn-app" title="' + attr(c.package || "") + '">' + ic + esc(c.app_name || c.package) + '</span>';
+      } else if (c.uid > 0) {
+        appBadge = '<span class="conn-app">UID ' + c.uid + '</span>';
+      }
+      var quickBtns = "";
+      if (c.domain) {
+        quickBtns = '<span class="conn-quick">' +
+          (c.action !== "proxy" ? '<button type="button" class="conn-qbtn" data-quick-dom="' + attr(c.domain) + '" data-quick-target="proxy">+代理</button>' : '') +
+          (c.action !== "direct" ? '<button type="button" class="conn-qbtn" data-quick-dom="' + attr(c.domain) + '" data-quick-target="direct">+直连</button>' : '') +
+          (c.action !== "reject" ? '<button type="button" class="conn-qbtn" data-quick-dom="' + attr(c.domain) + '" data-quick-target="reject">+拦截</button>' : '') +
+          '</span>';
+      }
+      return '<div class="conn-row">' +
+        '<div class="conn-top">' +
+          '<span class="conn-host">' + esc(hostPort) + '</span>' +
+          '<button type="button" class="conn-close" data-close-conn="' + attr(c.id) + '" title="断开此连接" aria-label="断开此连接">×</button>' +
+        '</div>' +
+        '<div class="conn-badges">' +
+          '<span class="conn-pill">' + esc((c.network || "tcp").toUpperCase()) + '</span>' +
+          '<span class="conn-pill ' + actCls + '" title="' + attr(actLabel) + '">' + esc(actLabel) + '</span>' +
+        '</div>' +
+        '<div class="conn-meta">' +
+          '<span class="conn-meta-left">' +
+            appBadge +
+            (c.rule ? ('<span>' + esc(c.rule) + '</span>') : '') +
+            '<span>↑ ' + fmtBytes(c.upload || 0) + ' · ↓ ' + fmtBytes(c.download || 0) + '</span>' +
+            (c.duration_sec > 0 ? ('<span>' + fmtDuration(c.duration_sec) + '</span>') : '') +
+          '</span>' +
+          quickBtns +
+        '</div>' +
+      '</div>';
+    }).join("");
+  }
+
+  async function quickAddDomainFromConn(domain, target, btn){
+    if (!domain || state.domainBusy) return;
+    state.domainBusy = true;
+    if (btn) btn.disabled = true;
+    try {
+      var payload = {domain: domain, target: target};
+      var st = KSU_MODE ? await runSubJob("domain_rule_quick", payload) : await call("domain_rule_quick", payload);
+      if (st && typeof st.enabled !== "undefined") state.status = st;
+      renderDomains();
+      renderHeader();
+      var labelMap = {proxy: "代理分流", direct: "强制直连白名单", reject: "域名拦截"};
+      toast("已将 " + domain + " 加入" + (labelMap[target] || "规则") + "并生效", "ok");
+      setTimeout(function(){ loadConnections(true); }, 500);
+    } catch (e) {
+      toast((e && e.message) ? e.message : "添加域名规则失败", "err");
+    } finally {
+      state.domainBusy = false;
+      if (btn) btn.disabled = false;
+    }
   }
 
   async function refreshStatus(silent){
@@ -4891,7 +5291,10 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     var btn = $("saveRules");
     setBusy(btn, true, "保存中");
     try {
-      var payload = {packages: Array.from(state.selected)};
+      var payload = {
+        packages: Array.from(state.selected),
+        app_routing_mode: state.appRoutingMode === "bypass" ? "bypass" : "selected"
+      };
       var st = KSU_MODE ? await runSubJob("rules", payload) : await call("rules", payload);
       if (st && typeof st.enabled !== "undefined") {
         state.status = st;
@@ -4910,7 +5313,8 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     }
   }
 
-  async function selectGoogle(){
+  async function applyAppPreset(presetKey){
+    var preset = APP_PRESETS[presetKey] || APP_PRESETS.google;
     if (!state.apps) {
       switchTab("apps");
       await loadApps();
@@ -4919,17 +5323,21 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     if (!state.apps) { toast("应用列表正在加载，请稍后再试"); return; }
     var present = new Set(state.apps.map(function(a){ return a.package; }));
     var added = 0;
-    GOOGLE_PRESET.forEach(function(pkg){
+    preset.pkgs.forEach(function(pkg){
       if (present.has(pkg) && !state.selected.has(pkg)) { state.selected.add(pkg); added++; }
     });
-    if (!added) { toast("Google 服务已全部选中，或当前列表中未找到"); return; }
+    if (!added) { toast("设备上已安装的「" + preset.name + "」应用已全部勾选，或暂未安装对应应用"); return; }
     state.dirty = true;
     refreshPinnedSnapshot();
     state.apps.forEach(function(a){ a.selected = state.selected.has(a.package); });
     renderApps(true);
     state.tab = "apps";
     switchTab("apps", true);
-    toast("已添加 " + added + " 个 Google 服务，保存后生效", "ok");
+    toast("已勾选 " + added + " 个「" + preset.name + "」应用，点击保存后生效", "ok");
+  }
+
+  async function selectGoogle(){
+    return applyAppPreset("google");
   }
 
   /* Subscriptions */
@@ -6774,6 +7182,31 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     if ($("quickRestart")) $("quickRestart").addEventListener("click", function(){ reloadProxy($("quickRestart"), true); });
     $("quickGoogle").addEventListener("click", selectGoogle);
     $("addGoogle").addEventListener("click", selectGoogle);
+    $("presetChips").addEventListener("click", function(e){
+      var b = e.target.closest("button[data-preset]");
+      if (b) applyAppPreset(b.getAttribute("data-preset"));
+    });
+    Array.prototype.forEach.call(document.querySelectorAll("#appRoutingModeSeg button"), function(btn){
+      btn.addEventListener("click", function(){
+        var nextMode = btn.getAttribute("data-app-mode") === "bypass" ? "bypass" : "selected";
+        if (state.appRoutingMode === nextMode) return;
+        state.appRoutingMode = nextMode;
+        state.dirty = true;
+        syncAppRoutingModeUI();
+        updateSavebar();
+        toast(nextMode === "bypass" ? "已切到绕过反选模式，可点「+ 常用国内直连」后保存生效" : "已切到白名单模式，点击保存后生效");
+      });
+    });
+    if ($("statConnsCard")) {
+      var jumpToConns = function(){
+        switchTab("apps");
+        switchRuleMode("conns");
+      };
+      $("statConnsCard").addEventListener("click", jumpToConns);
+      $("statConnsCard").addEventListener("keydown", function(e){
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); jumpToConns(); }
+      });
+    }
     $("quickSubs").addEventListener("click", function(){ switchTab("subs"); setTimeout(function(){ $("subUrl").focus(); }, 200); });
     $("quickLogs").addEventListener("click", function(){
       switchTab("settings");
@@ -6913,6 +7346,12 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     Array.prototype.forEach.call(document.querySelectorAll("#ruleModeSeg button"), function(btn){
       btn.addEventListener("click", function(){ switchRuleMode(btn.getAttribute("data-rule-mode")); });
     });
+    Array.prototype.forEach.call(document.querySelectorAll("#domainTargetSeg button"), function(btn){
+      btn.addEventListener("click", function(){
+        state.domainTarget = btn.getAttribute("data-dom-target") || "proxy";
+        syncSegTabs("#domainTargetSeg button", "data-dom-target", state.domainTarget);
+      });
+    });
     $("domainProxyToggle").addEventListener("change", function(){
       saveDomainConfig(this.checked, null, this.checked ? "网站域名分流已开启" : "网站域名分流已关闭");
     });
@@ -6922,15 +7361,68 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
       var btn = e.target.closest("[data-del-domain]");
       if (!btn) return;
       var target = btn.getAttribute("data-del-domain");
-      var next = currentDomains().filter(function(d){ return d !== target; });
-      saveDomainConfig(null, next, "已移除 " + target);
+      var kind = btn.getAttribute("data-del-kind") || "proxy";
+      var next = currentDomainsByKind(kind).filter(function(d){ return d !== target; });
+      if (kind === "direct") saveDomainConfig(null, null, "已移除直连域名 " + target, next, null);
+      else if (kind === "reject") saveDomainConfig(null, null, "已移除拦截域名 " + target, null, next);
+      else saveDomainConfig(null, next, "已移除代理域名 " + target, null, null);
     });
     $("resetDefaultDomains").addEventListener("click", function(){
-      saveDomainConfig(null, DEFAULT_DOMAINS.slice(), "已恢复默认国外常用网站域名");
+      saveDomainConfig(true, DEFAULT_DOMAINS.slice(), "已恢复默认国外常用网站域名", [], []);
     });
     $("clearDomainsBtn").addEventListener("click", function(){
-      if (!confirm("清空所有已配置的网站域名？")) return;
-      saveDomainConfig(null, [], "已清空网站域名列表");
+      if (!confirm("清空所有已配置的代理、直连与拦截域名？")) return;
+      saveDomainConfig(null, [], "已清空全部网站域名规则", [], []);
+    });
+    $("connSearch").addEventListener("input", function(){
+      state.connQuery = this.value || "";
+      renderConnections();
+    });
+    Array.prototype.forEach.call(document.querySelectorAll("#connActionSeg button"), function(btn){
+      btn.addEventListener("click", function(){
+        state.connFilter = btn.getAttribute("data-conn-filter") || "all";
+        Array.prototype.forEach.call(document.querySelectorAll("#connActionSeg button"), function(b){ b.classList.remove("active"); });
+        btn.classList.add("active");
+        renderConnections();
+      });
+    });
+    $("connPauseBtn").addEventListener("click", function(){
+      state.connPaused = !state.connPaused;
+      this.textContent = state.connPaused ? "继续" : "暂停";
+      renderConnections();
+    });
+    $("connRefreshBtn").addEventListener("click", function(){ loadConnections(false); });
+    $("connCloseAllBtn").addEventListener("click", async function(){
+      var btn = this;
+      setBusy(btn, true, "断开中");
+      try {
+        await call("connection_close", {id: ""});
+        toast("已断开全部活跃连接", "ok");
+        await loadConnections(true);
+      } catch (e) {
+        toast((e && e.message) ? e.message : "断开连接失败", "err");
+      } finally {
+        setBusy(btn, false);
+      }
+    });
+    $("connList").addEventListener("click", async function(e){
+      var qBtn = e.target.closest("[data-quick-dom]");
+      if (qBtn) {
+        quickAddDomainFromConn(qBtn.getAttribute("data-quick-dom"), qBtn.getAttribute("data-quick-target") || "proxy", qBtn);
+        return;
+      }
+      var cBtn = e.target.closest("[data-close-conn]");
+      if (cBtn) {
+        var cid = cBtn.getAttribute("data-close-conn");
+        cBtn.disabled = true;
+        try {
+          await call("connection_close", {id: cid});
+          await loadConnections(true);
+        } catch (err) {
+          toast((err && err.message) ? err.message : "关闭连接失败", "err");
+          cBtn.disabled = false;
+        }
+      }
     });
 
     $("importSub").addEventListener("click", function(){ importSub(false); });
@@ -7221,6 +7713,12 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
         refreshTraffic();
       }
     }, KSU_MODE ? 3500 : 2500);
+    setInterval(function(){
+      if (document.hidden || !state.status || isEditing() || state.busy) return;
+      if (state.tab === "apps" && state.ruleMode === "conns" && !state.connPaused) {
+        loadConnections(true);
+      }
+    }, 3000);
     setInterval(function(){
       if (document.hidden || !state.status || isEditing() || state.busy) return;
       if (state.tab === "settings" && state.logPane === "live" && !state.logPaused) {

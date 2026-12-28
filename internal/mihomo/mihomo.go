@@ -97,8 +97,32 @@ var (
 		"发布页",
 		"防失联",
 		"订阅更新",
+		"请更新订阅",
+		"更新订阅",
+		"重置订阅",
 		"流量已用",
+		"流量耗尽",
 		"过期时间",
+		"已过期",
+		"套餐已到期",
+		"套餐异常",
+		"使用的设备",
+		"设备过多",
+		"设备超限",
+		"同时在线",
+		"禁止测速",
+		"维护中",
+		"节点故障",
+		"版本过低",
+		"请升级",
+		"官方群",
+		"TG群",
+		"电报群",
+		"客服",
+		"公告",
+		"备用地址",
+		"邀请返利",
+		"优惠码",
 	}
 
 	// Overseas / GFW-poisoned domains resolved via proxy DoH (nameserver-policy) while
@@ -328,7 +352,8 @@ func isInfoNode(p map[string]any) bool {
 		port, _ = strconv.Atoi(v)
 	}
 	server = strings.TrimSpace(strings.ToLower(server))
-	if server == "127.0.0.1" || server == "0.0.0.0" || server == "localhost" || port == 1 {
+	if server == "" || server == "127.0.0.1" || server == "0.0.0.0" || server == "0.0.0.1" ||
+		server == "localhost" || server == "example.com" || strings.HasSuffix(server, ".invalid") || port <= 1 {
 		return true
 	}
 	return IsInfoNodeName(name)
@@ -349,6 +374,7 @@ func GenerateConfig(cfg *config.Config, sysProxy *apps.SystemProxy) (string, err
 
 	allNames := make([]string, 0, len(proxies))
 	autoNames := make([]string, 0, len(proxies))
+	infoOnlyNames := make([]string, 0, 4)
 	for _, p := range proxies {
 		n, _ := p["name"].(string)
 		if n == "" {
@@ -357,10 +383,13 @@ func GenerateConfig(cfg *config.Config, sysProxy *apps.SystemProxy) (string, err
 		allNames = append(allNames, n)
 		if !isInfoNode(p) {
 			autoNames = append(autoNames, n)
+		} else {
+			infoOnlyNames = append(infoOnlyNames, n)
 		}
 	}
 	if len(autoNames) == 0 && len(allNames) > 0 {
 		autoNames = allNames
+		infoOnlyNames = nil
 	}
 
 	// Optional system proxy fallback when no subscription is active
@@ -389,7 +418,12 @@ func GenerateConfig(cfg *config.Config, sysProxy *apps.SystemProxy) (string, err
 
 	var proxyGroups []map[string]any
 	if len(allNames) > 0 {
-		mainCandidates := append([]string{GroupAuto}, allNames...)
+		// Place GroupAuto and real proxy nodes BEFORE info/banner nodes so default fallback
+		// never lands on an airport notice banner at index 0.
+		mainCandidates := make([]string, 0, 1+len(autoNames)+len(infoOnlyNames))
+		mainCandidates = append(mainCandidates, GroupAuto)
+		mainCandidates = append(mainCandidates, autoNames...)
+		mainCandidates = append(mainCandidates, infoOnlyNames...)
 		proxyGroups = append(proxyGroups,
 			map[string]any{
 				"name":    GroupMain,
@@ -428,7 +462,7 @@ func GenerateConfig(cfg *config.Config, sysProxy *apps.SystemProxy) (string, err
 			"listen": "::",
 		},
 	}
-	if cfg.DomainProxyEnabled && len(cfg.DomainRules) > 0 {
+	if cfg.HasWebDomainRules() {
 		listeners = append(listeners, map[string]any{
 			"name":   "web-redir",
 			"type":   "redir",
@@ -605,6 +639,16 @@ func buildNameserverPolicy(cfg *config.Config) map[string][]string {
 			addProxy(d)
 		}
 	}
+	if cfg != nil && len(cfg.DirectDomainRules) > 0 {
+		for _, d := range cfg.DirectDomainRules {
+			d = strings.ToLower(strings.TrimSpace(d))
+			d = strings.TrimLeft(d, "+*.")
+			d = strings.TrimRight(d, ".")
+			if d != "" {
+				policy["+."+d] = domesticDoH
+			}
+		}
+	}
 	// Keep Android / ROM CN captive-portal probe domain pinned to domestic DNS.
 	policy["+.googleapis.cn"] = domesticDoH
 	return policy
@@ -620,7 +664,16 @@ func buildRules(cfg *config.Config) []string {
 		"IP-CIDR,192.168.0.0/16,DIRECT,no-resolve",
 	}
 
-	if cfg.DomainProxyEnabled && len(cfg.DomainRules) > 0 {
+	if cfg != nil {
+		for _, d := range cfg.RejectDomainRules {
+			rules = append(rules, fmt.Sprintf("DOMAIN-SUFFIX,%s,REJECT", d))
+		}
+		for _, d := range cfg.DirectDomainRules {
+			rules = append(rules, fmt.Sprintf("DOMAIN-SUFFIX,%s,DIRECT", d))
+		}
+	}
+
+	if cfg.HasWebDomainRules() {
 		rules = append(rules, "SUB-RULE,(IN-NAME,web-redir),web-domains")
 	}
 
@@ -629,10 +682,16 @@ func buildRules(cfg *config.Config) []string {
 }
 
 func buildWebSubRules(cfg *config.Config) []string {
-	if !cfg.DomainProxyEnabled || len(cfg.DomainRules) == 0 {
+	if !cfg.HasWebDomainRules() {
 		return nil
 	}
 	var rules []string
+	for _, d := range cfg.RejectDomainRules {
+		rules = append(rules, fmt.Sprintf("DOMAIN-SUFFIX,%s,REJECT", d))
+	}
+	for _, d := range cfg.DirectDomainRules {
+		rules = append(rules, fmt.Sprintf("DOMAIN-SUFFIX,%s,DIRECT", d))
+	}
 	// Keep api.github.com direct on web-redir BEFORE generic github.com suffix rule
 	// to prevent shared-node GitHub API 403 rate limits in third-party app updaters.
 	hasGithub := false
@@ -759,7 +818,7 @@ func Start(cfg *config.Config, sysProxy *apps.SystemProxy) error {
 	go func() { _ = cmd.Wait() }()
 
 	// Wait up to 5s for RedirPort + ControllerPort (+ WebRedirPort / DNSPort if enabled)
-	needWebRedir := cfg.DomainProxyEnabled && len(cfg.DomainRules) > 0
+	needWebRedir := cfg.HasWebDomainRules()
 	needDNS := cfg.DNSIntercept
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
@@ -786,12 +845,54 @@ func Start(cfg *config.Config, sysProxy *apps.SystemProxy) error {
 
 func restoreSelectedNode(cfg *config.Config) {
 	want := strings.TrimSpace(cfg.SelectedNode)
-	if want == "" {
+	if want == "" || (want != GroupAuto && IsInfoNodeName(want)) {
 		want = GroupAuto
 	}
 	if err := SelectProxy(cfg.ControllerSecret, GroupMain, want); err != nil && want != GroupAuto {
 		_ = SelectProxy(cfg.ControllerSecret, GroupMain, GroupAuto)
 	}
+	_, _ = EscapeInfoNodeSelection(cfg.ControllerSecret)
+}
+
+// EscapeInfoNodeSelection checks whether GroupMain currently points to an airport notice/banner
+// fake node (e.g. from persisted cache.db or index-0 default) and escapes to GroupAuto or the
+// first real proxy node.
+func EscapeInfoNodeSelection(secret string) (fromNode, toNode string) {
+	proxies, err := getProxiesFn(secret)
+	if err != nil {
+		return "", ""
+	}
+	mainGrp, ok := proxies[GroupMain]
+	if !ok || mainGrp.Now == "" {
+		return "", ""
+	}
+	cur := mainGrp.Now
+	if cur == GroupAuto {
+		if autoGrp, ok := proxies[GroupAuto]; ok && autoGrp.Now != "" && !IsInfoNodeName(autoGrp.Now) {
+			return "", ""
+		}
+	}
+	if cur != GroupAuto && !IsInfoNodeName(cur) {
+		return "", ""
+	}
+	// If cur itself is an info node (or GroupAuto fell back onto an info node), pick GroupAuto first
+	// if GroupAuto has a non-info active node, otherwise pick the first non-info node in GroupMain.All.
+	if cur != GroupAuto {
+		if autoGrp, ok := proxies[GroupAuto]; ok && autoGrp.Now != "" && !IsInfoNodeName(autoGrp.Now) {
+			if SelectProxy(secret, GroupMain, GroupAuto) == nil {
+				return cur, GroupAuto
+			}
+		}
+	}
+	for _, cand := range mainGrp.All {
+		if cand == "" || cand == GroupAuto || cand == "DIRECT" || cand == "REJECT" || IsInfoNodeName(cand) {
+			continue
+		}
+		if SelectProxy(secret, GroupMain, cand) == nil {
+			return cur, cand
+		}
+	}
+	return "", ""
 }
 
 func Stop() error {
@@ -1109,6 +1210,259 @@ func SelectProxy(secret, group, node string) error {
 // FlushAllConnections closes active upstream connections when Wi-Fi <-> Cellular switches.
 func FlushAllConnections(secret string) {
 	_, _, _ = ctrlRequest(secret, http.MethodDelete, "/connections", nil, 2*time.Second)
+}
+
+// CloseConnection closes a single active connection by ID (or all connections if id == "").
+func CloseConnection(secret, id string) error {
+	path := "/connections"
+	if strings.TrimSpace(id) != "" {
+		path = "/connections/" + url.PathEscape(strings.TrimSpace(id))
+	}
+	_, code, err := ctrlRequest(secret, http.MethodDelete, path, nil, 2*time.Second)
+	if err != nil {
+		return err
+	}
+	if code >= 400 {
+		return fmt.Errorf("关闭连接失败 (HTTP %d)", code)
+	}
+	return nil
+}
+
+type ConnectionItem struct {
+	ID          string `json:"id"`
+	Network     string `json:"network"`
+	Type        string `json:"type"`
+	Host        string `json:"host"`
+	Domain      string `json:"domain,omitempty"`
+	DestIP      string `json:"dest_ip,omitempty"`
+	DestPort    string `json:"dest_port,omitempty"`
+	UID         int    `json:"uid,omitempty"`
+	Package     string `json:"package,omitempty"`
+	AppName     string `json:"app_name,omitempty"`
+	AppIcon     bool   `json:"app_icon,omitempty"`
+	Rule        string `json:"rule,omitempty"`
+	Chain       string `json:"chain"`
+	Action      string `json:"action"` // "proxy", "direct", "reject"
+	Upload      int64  `json:"upload"`
+	Download    int64  `json:"download"`
+	DurationSec int64  `json:"duration_sec"`
+}
+
+type ConnectionsResult struct {
+	CoreRunning   bool             `json:"core_running"`
+	Total         int              `json:"total"`
+	UploadTotal   int64            `json:"upload_total"`
+	DownloadTotal int64            `json:"download_total"`
+	Connections   []ConnectionItem `json:"connections"`
+}
+
+type rawMihomoConn struct {
+	ID       string `json:"id"`
+	Metadata struct {
+		Network         string `json:"network"`
+		Type            string `json:"type"`
+		SourceIP        string `json:"sourceIP"`
+		DestinationIP   string `json:"destinationIP"`
+		SourcePort      string `json:"sourcePort"`
+		DestinationPort string `json:"destinationPort"`
+		Host            string `json:"host"`
+		SniffHost       string `json:"sniffHost"`
+		UID             int    `json:"uid"`
+	} `json:"metadata"`
+	Upload      int64    `json:"upload"`
+	Download    int64    `json:"download"`
+	Start       string   `json:"start"`
+	Chains      []string `json:"chains"`
+	Rule        string   `json:"rule"`
+	RulePayload string   `json:"rulePayload"`
+}
+
+// ParseConnectionsDetail parses mihomo's /connections payload and enriches entries with app attribution.
+func ParseConnectionsDetail(data []byte, socketUIDs map[string]int, uidApps map[int]apps.AppInfo, now time.Time) (*ConnectionsResult, error) {
+	var raw struct {
+		UploadTotal   int64           `json:"uploadTotal"`
+		DownloadTotal int64           `json:"downloadTotal"`
+		Connections   []rawMihomoConn `json:"connections"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return nil, err
+	}
+	items := make([]ConnectionItem, 0, len(raw.Connections))
+	for _, c := range raw.Connections {
+		netProto := strings.ToLower(strings.TrimSpace(c.Metadata.Network))
+		if netProto == "" {
+			netProto = "tcp"
+		}
+		host := strings.TrimSpace(c.Metadata.SniffHost)
+		if host == "" {
+			host = strings.TrimSpace(c.Metadata.Host)
+		}
+		domain := ""
+		if host != "" && net.ParseIP(host) == nil {
+			d := strings.ToLower(strings.TrimRight(host, "."))
+			if config.ValidDomain(d) {
+				domain = d
+			}
+		}
+		displayHost := host
+		if displayHost == "" {
+			displayHost = strings.TrimSpace(c.Metadata.DestinationIP)
+		}
+
+		uid := c.Metadata.UID
+		if uid <= 0 && socketUIDs != nil && c.Metadata.SourcePort != "" {
+			uid = socketUIDs[netProto+":"+c.Metadata.SourcePort]
+		}
+		var pkgName, appName string
+		var appIcon bool
+		if uid > 0 && uidApps != nil {
+			if info, ok := uidApps[uid]; ok {
+				pkgName = info.Package
+				appName = info.Name
+				appIcon = info.Icon
+			}
+		}
+
+		chainLeaf := "DIRECT"
+		if len(c.Chains) > 0 {
+			chainLeaf = c.Chains[0]
+		}
+		action := "proxy"
+		upLeaf := strings.ToUpper(strings.TrimSpace(chainLeaf))
+		if upLeaf == "DIRECT" {
+			action = "direct"
+		} else if strings.HasPrefix(upLeaf, "REJECT") {
+			action = "reject"
+		}
+
+		ruleDesc := c.Rule
+		if c.RulePayload != "" {
+			ruleDesc = c.Rule + "(" + c.RulePayload + ")"
+		}
+
+		var durSec int64
+		if c.Start != "" {
+			if t, err := time.Parse(time.RFC3339Nano, c.Start); err == nil {
+				if d := int64(now.Sub(t).Seconds()); d > 0 {
+					durSec = d
+				}
+			}
+		}
+
+		items = append(items, ConnectionItem{
+			ID:          c.ID,
+			Network:     netProto,
+			Type:        c.Metadata.Type,
+			Host:        displayHost,
+			Domain:      domain,
+			DestIP:      c.Metadata.DestinationIP,
+			DestPort:    c.Metadata.DestinationPort,
+			UID:         uid,
+			Package:     pkgName,
+			AppName:     appName,
+			AppIcon:     appIcon,
+			Rule:        ruleDesc,
+			Chain:       chainLeaf,
+			Action:      action,
+			Upload:      c.Upload,
+			Download:    c.Download,
+			DurationSec: durSec,
+		})
+	}
+
+	// Newest connections first (lowest duration_sec), tie-breaking by total bytes descending.
+	sort.SliceStable(items, func(i, j int) bool {
+		if items[i].DurationSec != items[j].DurationSec {
+			return items[i].DurationSec < items[j].DurationSec
+		}
+		return (items[i].Download + items[i].Upload) > (items[j].Download + items[j].Upload)
+	})
+	total := len(items)
+	if len(items) > 150 {
+		items = items[:150]
+	}
+	return &ConnectionsResult{
+		CoreRunning:   true,
+		Total:         total,
+		UploadTotal:   raw.UploadTotal,
+		DownloadTotal: raw.DownloadTotal,
+		Connections:   items,
+	}, nil
+}
+
+// resolveLocalSocketUIDs parses /proc/net/{tcp,tcp6,udp,udp6} on demand when viewing Live Connections,
+// mapping "<proto>:<localPort>" -> Android app UID without enabling 24/7 find-process-mode in mihomo.
+func resolveLocalSocketUIDs() map[string]int {
+	if os.PathSeparator != '/' {
+		return nil
+	}
+	out := make(map[string]int, 128)
+	sources := []struct {
+		proto string
+		path  string
+	}{
+		{"tcp", "/proc/net/tcp"},
+		{"tcp", "/proc/net/tcp6"},
+		{"udp", "/proc/net/udp"},
+		{"udp", "/proc/net/udp6"},
+	}
+	for _, src := range sources {
+		raw, err := os.ReadFile(src.path)
+		if err != nil {
+			continue
+		}
+		lines := strings.Split(string(raw), "\n")
+		for idx := 1; idx < len(lines); idx++ {
+			fields := strings.Fields(lines[idx])
+			if len(fields) < 8 {
+				continue
+			}
+			uid, uerr := strconv.Atoi(fields[7])
+			if uerr != nil || uid <= 0 {
+				continue
+			}
+			localAddr := fields[1]
+			colon := strings.LastIndexByte(localAddr, ':')
+			if colon < 0 || colon+1 >= len(localAddr) {
+				continue
+			}
+			portNum, perr := strconv.ParseUint(localAddr[colon+1:], 16, 16)
+			if perr != nil || portNum == 0 {
+				continue
+			}
+			key := fmt.Sprintf("%s:%d", src.proto, portNum)
+			// Prefer non-root app UIDs (>= 10000) when multiple entries share a port
+			if prev, exists := out[key]; !exists || (prev < 10000 && uid >= 10000) {
+				out[key] = uid
+			}
+		}
+	}
+	return out
+}
+
+func GetConnections(secret string) *ConnectionsResult {
+	running, _ := isRunningFn()
+	if !running {
+		return &ConnectionsResult{
+			CoreRunning: false,
+			Connections: []ConnectionItem{},
+		}
+	}
+	data, code, err := ctrlRequest(secret, http.MethodGet, "/connections", nil, 3*time.Second)
+	if err != nil || code != 200 {
+		return &ConnectionsResult{
+			CoreRunning: running,
+			Connections: []ConnectionItem{},
+		}
+	}
+	res, perr := ParseConnectionsDetail(data, resolveLocalSocketUIDs(), apps.LookupAppsByUID(), time.Now())
+	if perr != nil {
+		return &ConnectionsResult{
+			CoreRunning: running,
+			Connections: []ConnectionItem{},
+		}
+	}
+	return res
 }
 
 type TrafficStats struct {

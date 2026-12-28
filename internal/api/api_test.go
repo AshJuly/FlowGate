@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"flowgate/internal/config"
 	"flowgate/internal/mihomo"
@@ -272,3 +273,102 @@ func TestOpenQRScannerAPI(t *testing.T) {
 		t.Fatalf("expected error when panel is unreachable")
 	}
 }
+
+func TestTriStateDomainRulesAppModeConnectionsAndModuleProp(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("ASHFLOW_DATA_DIR", tmp)
+	t.Setenv("ASHFLOW_MODULE_DIR", tmp)
+	propPath := filepath.Join(tmp, "module.prop")
+	_ = os.WriteFile(propPath, []byte("id=ashflow\nname=FlowGate 分流代理\nversion=v2.7.0\nversionCode=20700\nauthor=AshJuly\ndescription=init\n"), 0o644)
+
+	// Import a subscription with an airport device-limit fake banner at index 0 + real node at index 1
+	subYAML := `
+proxies:
+  - name: "使用的设备过多，请重置订阅"
+    type: ss
+    server: 127.0.0.1
+    port: 8388
+    cipher: aes-256-gcm
+    password: info
+  - name: JP-01
+    type: trojan
+    server: jp.example.com
+    port: 443
+    password: test
+`
+	impPayload, _ := json.Marshal(map[string]any{"content": subYAML, "name": "Sub270"})
+	if _, err := Dispatch("sub_import", impPayload); err != nil {
+		t.Fatalf("sub_import failed: %v", err)
+	}
+
+	// Switch to bypass mode and configure tri-state domain rules + quick-add
+	if _, err := Dispatch("rules", []byte(`{"packages":["com.tencent.mm"],"app_routing_mode":"bypass"}`)); err != nil {
+		t.Fatalf("rules bypass failed: %v", err)
+	}
+	if _, err := Dispatch("domain_rules", []byte(`{"domain_proxy_enabled":true,"domain_rules":["github.com"],"direct_domain_rules":["cn.bing.com"],"reject_domain_rules":["ads.example.com"]}`)); err != nil {
+		t.Fatalf("domain_rules failed: %v", err)
+	}
+	// Quick-add moves a domain cleanly across buckets without duplicates
+	stRaw, err := Dispatch("domain_rule_quick", []byte(`{"domain":"ads.example.com","target":"direct"}`))
+	if err != nil {
+		t.Fatalf("domain_rule_quick failed: %v", err)
+	}
+	st := stRaw.(*StatusResponse)
+	if st.AppRoutingMode != "bypass" || len(st.RejectDomainRules) != 0 || len(st.DirectDomainRules) != 2 {
+		t.Fatalf("unexpected tri-state status: mode=%s direct=%v reject=%v", st.AppRoutingMode, st.DirectDomainRules, st.RejectDomainRules)
+	}
+
+	// Add a reject domain back and verify generated mihomo.yaml
+	_, _ = Dispatch("domain_rule_quick", []byte(`{"domain":"track.example.org","target":"reject"}`))
+	cfg, _ := config.Load()
+	cfgPath, err := mihomo.GenerateConfig(cfg, nil)
+	if err != nil {
+		t.Fatalf("GenerateConfig failed: %v", err)
+	}
+	yamlBytes, _ := os.ReadFile(cfgPath)
+	yamlStr := string(yamlBytes)
+	for _, want := range []string{
+		"DOMAIN-SUFFIX,track.example.org,REJECT",
+		"DOMAIN-SUFFIX,cn.bing.com,DIRECT",
+		"+.cn.bing.com:",
+	} {
+		if !strings.Contains(yamlStr, want) {
+			t.Fatalf("mihomo.yaml missing %q:\n%s", want, yamlStr)
+		}
+	}
+	// Verify fake banner node "使用的设备过多" is recognized as info node and excluded from 自动选择
+	if !mihomo.IsInfoNodeName("使用的设备过多，请重置订阅") {
+		t.Fatal("expected 使用的设备过多 to be recognized as info node")
+	}
+
+	// Verify dynamic module.prop update preserves 0644 and writes live summary
+	SyncModulePropDescription(cfg, true)
+	propAfter, _ := os.ReadFile(propPath)
+	if !strings.Contains(string(propAfter), "description=") || strings.Contains(string(propAfter), "description=init") {
+		t.Fatalf("expected module.prop description to be updated, got:\n%s", string(propAfter))
+	}
+	cfg.Enabled = true
+	desc := BuildModuleDescription(cfg, true, false, "JP-01", 1536*1024*1024)
+	if !strings.Contains(desc, "🟢 运行中") || !strings.Contains(desc, "绕过 1 个国内应用") || !strings.Contains(desc, "JP-01") {
+		t.Fatalf("unexpected running description: %s", desc)
+	}
+
+	// Verify ParseConnectionsDetail enriches UID -> app and categorizes proxy/direct/reject
+	sampleConns := []byte(`{
+		"uploadTotal": 1024,
+		"downloadTotal": 20480,
+		"connections": [
+			{"id":"c1","metadata":{"network":"tcp","type":"Redir","sourcePort":"51234","destinationIP":"1.2.3.4","destinationPort":"443","sniffHost":"www.youtube.com"},"upload":100,"download":5000,"chains":["JP-01","机场节点"],"rule":"MATCH"},
+			{"id":"c2","metadata":{"network":"tcp","type":"Redir","sourcePort":"51235","destinationIP":"5.6.7.8","destinationPort":"443","host":"cn.bing.com"},"upload":50,"download":200,"chains":["DIRECT"],"rule":"DomainSuffix","rulePayload":"cn.bing.com"}
+		]
+	}`)
+	parsed, err := mihomo.ParseConnectionsDetail(sampleConns, map[string]int{"tcp:51234": 10200}, nil, stTime())
+	if err != nil || parsed.Total != 2 || len(parsed.Connections) != 2 {
+		t.Fatalf("ParseConnectionsDetail failed: err=%v parsed=%+v", err, parsed)
+	}
+	if parsed.Connections[0].Domain == "" || (parsed.Connections[0].Action != "proxy" && parsed.Connections[1].Action != "proxy") {
+		t.Fatalf("unexpected parsed connection items: %+v", parsed.Connections)
+	}
+}
+
+func stTime() (t time.Time) { return time.Now() }

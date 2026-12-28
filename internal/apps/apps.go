@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"flowgate/internal/config"
@@ -288,6 +289,170 @@ func ResolveUIDs(packages []string) ([]int, map[string][]int) {
 	}
 	sort.Ints(uids)
 	return uids, perPkg
+}
+
+var bypassModeProtectedPackages = map[string]bool{
+	"io.github.vvb2060.magisk":    true,
+	"com.topjohnwu.magisk":        true,
+	"me.weishu.kernelsu":          true,
+	"com.sukisu.ultra":            true,
+	"me.bmax.apatch":              true,
+	"io.github.a13e300.ksuwebui":  true,
+	"com.dergoogler.mmrl":         true,
+	"moe.shizuku.privileged.api":  true,
+}
+
+// ResolveTargetUIDs resolves the effective proxied UIDs for cfg:
+// - In "selected" mode (default): proxies only cfg.SelectedPackages (+ GSF when Google apps are selected).
+// - In "bypass" mode: proxies all installed non-system user apps (plus Google apps if installed)
+//   EXCEPT cfg.SelectedPackages, root/WebUI manager packages, and core Android system UIDs (< 10000).
+func ResolveTargetUIDs(cfg *config.Config) ([]int, map[string][]int) {
+	if cfg == nil {
+		return nil, map[string][]int{}
+	}
+	if !cfg.IsBypassAppMode() {
+		return ResolveUIDs(cfg.SelectedPackages)
+	}
+	bypass := make(map[string]bool, len(cfg.SelectedPackages)+len(bypassModeProtectedPackages))
+	for k := range bypassModeProtectedPackages {
+		bypass[k] = true
+	}
+	for _, p := range cfg.SelectedPackages {
+		p = strings.TrimSpace(p)
+		if p != "" {
+			bypass[p] = true
+		}
+	}
+
+	installed := ListInstalled()
+	uidSet := make(map[int]struct{})
+	perPkg := make(map[string][]int)
+	for _, a := range installed {
+		if bypass[a.Package] {
+			continue
+		}
+		isGoogle := a.Package == "com.android.vending" || strings.HasPrefix(a.Package, "com.google.android.")
+		if a.System && !isGoogle {
+			continue
+		}
+		var validUIDs []int
+		for _, u := range a.UIDs {
+			if (u % 100000) >= 10000 {
+				validUIDs = append(validUIDs, u)
+				uidSet[u] = struct{}{}
+			}
+		}
+		if len(validUIDs) > 0 {
+			perPkg[a.Package] = validUIDs
+		}
+	}
+	uids := make([]int, 0, len(uidSet))
+	for u := range uidSet {
+		uids = append(uids, u)
+	}
+	sort.Ints(uids)
+	return uids, perPkg
+}
+
+// UIDsSignature produces a deterministic string signature for a UID set so watchdog
+// only reloads iptables when the effective proxied UID set actually changes.
+func UIDsSignature(uids []int) string {
+	if len(uids) == 0 {
+		return "none"
+	}
+	cp := append([]int(nil), uids...)
+	sort.Ints(cp)
+	var b strings.Builder
+	for i, u := range cp {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		b.WriteString(strconv.Itoa(u))
+	}
+	return b.String()
+}
+
+var (
+	uidLookupMu    sync.Mutex
+	uidLookupStamp string
+	uidLookupAt    time.Time
+	uidLookupMap   map[int]AppInfo
+)
+
+// LookupAppsByUID returns a fast cached map from Android UID (including multi-user/dual-app UIDs)
+// to AppInfo for connection attribution without running `pm` on every poll.
+func LookupAppsByUID() map[int]AppInfo {
+	uidLookupMu.Lock()
+	defer uidLookupMu.Unlock()
+
+	stamp := AppsStamp()
+	now := time.Now()
+	if uidLookupMap != nil && (stamp != "" && stamp == uidLookupStamp || now.Sub(uidLookupAt) < 45*time.Second) {
+		return uidLookupMap
+	}
+
+	m := make(map[int]AppInfo)
+	cachedLabels := loadCachedAppLabels()
+	if f, err := os.Open("/data/system/packages.list"); err == nil {
+		sc := bufio.NewScanner(f)
+		for sc.Scan() {
+			fields := strings.Fields(sc.Text())
+			if len(fields) < 2 {
+				continue
+			}
+			pkg := fields[0]
+			uid, err := strconv.Atoi(fields[1])
+			if err != nil || uid <= 0 {
+				continue
+			}
+			info := AppInfo{
+				Package: pkg,
+				Name:    resolveAppName(pkg, cachedLabels),
+				UIDs:    []int{uid},
+				System:  uid < 10000,
+				Icon:    ResolveIconPath(pkg) != "",
+			}
+			m[uid] = info
+			// Also pre-populate common dual-app / work-profile user offsets (10, 999)
+			for _, userID := range []int{10, 999} {
+				m[userID*100000+uid] = info
+			}
+		}
+		f.Close()
+	}
+	uidLookupStamp = stamp
+	uidLookupAt = now
+	uidLookupMap = m
+	return m
+}
+
+// IsScreenInteractive reports whether the Android device display is awake/interactive.
+// Defaults fail-open to true when undetermined so desktop tests or headless devices behave normally.
+func IsScreenInteractive() bool {
+	if os.PathSeparator != '/' {
+		return true
+	}
+	for _, p := range []string{
+		"/sys/class/leds/lcd-backlight/brightness",
+		"/sys/class/backlight/panel0-backlight/brightness",
+		"/sys/class/backlight/backlight/brightness",
+	} {
+		if b, err := os.ReadFile(p); err == nil {
+			v, perr := strconv.Atoi(strings.TrimSpace(string(b)))
+			if perr == nil {
+				return v > 0
+			}
+		}
+	}
+	out := runCmdShort("dumpsys", "power")
+	if out == "" {
+		return true
+	}
+	if strings.Contains(out, "mWakefulness=Asleep") || strings.Contains(out, "mWakefulness=Dozing") ||
+		strings.Contains(out, "Display Power: state=OFF") {
+		return false
+	}
+	return true
 }
 
 // DefaultRouteSignature reads /proc/net/route directly (zero subprocess overhead)

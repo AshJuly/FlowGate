@@ -185,12 +185,14 @@ type SelfChecker struct {
 	DNSListening      func() bool
 	APIResponsive     func(string) bool
 	ResolveUIDs       func([]string) ([]int, map[string][]int)
+	ResolveTargetUIDs func(*config.Config) ([]int, map[string][]int)
 	CheckRules        func(*config.Config, bool) netrules.RuleHealth
 	AppsStamp         func() string
 	DetectSystemProxy func() *apps.SystemProxy
 	ApplyRuntime      func(*config.Config) error
 	ApplyRules        func(*config.Config, []int, *apps.SystemProxy) error
 	ClearOEMNetBlocks func(*config.Config, []int) int
+	SyncModuleProp    func(*config.Config, bool)
 	ClearRules        func()
 	KillResidualCore  func() []int
 	LoadState         func() api.WatchdogStatus
@@ -199,6 +201,7 @@ type SelfChecker struct {
 	SettleDuration    time.Duration
 
 	lastStamp          string
+	lastUIDSig         string
 	lastSystemPID      int
 	softRebootPending  bool
 	softRebootCleared  bool
@@ -219,12 +222,14 @@ func NewDefaultSelfChecker(initialSystemPID int) *SelfChecker {
 		DNSListening:      mihomo.DNSListening,
 		APIResponsive:     mihomo.APIResponsive,
 		ResolveUIDs:       apps.ResolveUIDs,
+		ResolveTargetUIDs: apps.ResolveTargetUIDs,
 		CheckRules:        netrules.CheckHealth,
 		AppsStamp:         apps.AppsStamp,
 		DetectSystemProxy: apps.DetectSystemProxy,
 		ApplyRuntime:      api.ApplyRuntime,
 		ApplyRules:        netrules.Apply,
 		ClearOEMNetBlocks: netrules.ClearOEMNetBlocks,
+		SyncModuleProp:    api.SyncModulePropDescription,
 		ClearRules:        netrules.Clear,
 		KillResidualCore:  mihomo.KillAllResidual,
 		LoadState:         api.LoadWatchdogState,
@@ -342,8 +347,13 @@ func (sc *SelfChecker) CheckOnce() {
 			return nil
 		}
 
-		domActive := cfg.DomainProxyEnabled && len(cfg.DomainRules) > 0
-		uids, _ := sc.ResolveUIDs(cfg.SelectedPackages)
+		domActive := cfg.HasWebDomainRules()
+		var uids []int
+		if sc.ResolveTargetUIDs != nil {
+			uids, _ = sc.ResolveTargetUIDs(cfg)
+		} else if sc.ResolveUIDs != nil {
+			uids, _ = sc.ResolveUIDs(cfg.SelectedPackages)
+		}
 		hasUIDs := len(uids) > 0
 
 		running, corePID := sc.IsCoreRunning()
@@ -364,19 +374,26 @@ func (sc *SelfChecker) CheckOnce() {
 		dnsOK := !needDNS || (dnsPortOK && ruleHealth.DNSRuleOK)
 
 		curStamp := sc.AppsStamp()
-		stampChanged := curStamp != "" && sc.lastStamp != "" && curStamp != sc.lastStamp
-		if curStamp != "" && sc.lastStamp == "" {
+		if curStamp != "" {
 			sc.lastStamp = curStamp
 		}
+		curUIDSig := apps.UIDsSignature(uids)
+		if sc.lastUIDSig == "" {
+			sc.lastUIDSig = curUIDSig
+		}
+		uidSetChanged := sc.lastUIDSig != "" && curUIDSig != sc.lastUIDSig
 
 		st.CoreOK = coreOK
 		st.RulesOK = rulesOK
 		st.DNSOK = dnsOK
 		st.MissingRules = ruleHealth.Missing
 
-		if coreOK && rulesOK && dnsOK && !stampChanged {
+		if coreOK && rulesOK && dnsOK && !uidSetChanged {
 			if hasUIDs && sc.ClearOEMNetBlocks != nil {
 				sc.ClearOEMNetBlocks(cfg, uids)
+			}
+			if sc.SyncModuleProp != nil {
+				sc.SyncModuleProp(cfg, false)
 			}
 			st.RepairFails = 0
 			st.Alert = ""
@@ -401,8 +418,8 @@ func (sc *SelfChecker) CheckOnce() {
 		} else {
 			action = "重装透明代理与 DNS 规则"
 			reason := "规则缺失"
-			if stampChanged && rulesOK {
-				reason = "应用安装变动"
+			if uidSetChanged && rulesOK {
+				reason = "分流应用 UID 变动"
 			}
 			logx.Warn("watchdog", "自检发现规则需修复，正在重装",
 				"reason", reason, "missing", strings.Join(ruleHealth.Missing, ","))
@@ -412,8 +429,9 @@ func (sc *SelfChecker) CheckOnce() {
 
 		st.LastRepairAt = nowStr
 		if repairErr == nil {
-			if curStamp != "" {
-				sc.lastStamp = curStamp
+			sc.lastUIDSig = curUIDSig
+			if sc.SyncModuleProp != nil {
+				sc.SyncModuleProp(cfg, true)
 			}
 			st.RepairFails = 0
 			st.Halted = false
@@ -444,6 +462,9 @@ func (sc *SelfChecker) CheckOnce() {
 			logx.Warn("watchdog", "自检修复失败，等待下轮重试", "fails", st.RepairFails, "err", repairErr.Error())
 		}
 		sc.SaveState(st)
+		if sc.SyncModuleProp != nil {
+			sc.SyncModuleProp(cfg, true)
+		}
 		return nil
 	})
 }

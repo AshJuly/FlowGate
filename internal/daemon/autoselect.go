@@ -19,8 +19,9 @@ const (
 	AutoSelectLossBadPct   = 50
 )
 
-// AutoSelector periodically tests delay + packet loss via mihomo's API and switches
-// to the best node in the same group when the current node degrades 3 consecutive times.
+// AutoSelector periodically tests delay + packet loss via mihomo's API using a power-saving
+// two-stage strategy: routine checks only probe the current active node (3 requests); full
+// candidate-pool probing runs ONLY when the current node degrades and an automatic switch is due.
 type AutoSelector struct {
 	WithLock         func(func() error) error
 	IsSystemReady    func() bool
@@ -30,6 +31,7 @@ type AutoSelector struct {
 	ProbeNode        func(secret, name string, rounds int, timeoutMs int) mihomo.ProbeResult
 	SelectProxy      func(secret, group, node string) error
 	UpdateDelayCache func(delays map[string]int, losses map[string]int)
+	SyncModuleProp   func(*config.Config, bool)
 	LoadState        func() api.AutoSelectStatus
 	SaveState        func(api.AutoSelectStatus)
 	Now              func() time.Time
@@ -45,6 +47,7 @@ func NewDefaultAutoSelector() *AutoSelector {
 		ProbeNode:        mihomo.ProbeNode,
 		SelectProxy:      mihomo.SelectProxy,
 		UpdateDelayCache: mihomo.UpdateDelayCache,
+		SyncModuleProp:   api.SyncModulePropDescription,
 		LoadState:        api.LoadAutoSelectState,
 		SaveState:        api.SaveAutoSelectState,
 		Now:              time.Now,
@@ -97,30 +100,122 @@ func (a *AutoSelector) RunOnce(stopCh <-chan struct{}) {
 		return
 	}
 
-	// Build candidate list in the same group (excluding info/banner nodes)
-	candidates := make([]string, 0, len(nl.Nodes))
-	seen := make(map[string]bool, len(nl.Nodes))
-	for _, n := range nl.Nodes {
-		if n.Name == "" || seen[n.Name] {
-			continue
+	// Stage 1: Probe ONLY the current active node (or immediately flag airport banner/info fake nodes).
+	// Avoids probing 50-100+ nodes every 5 minutes when the current node is healthy.
+	curIsFake := mihomo.IsInfoNodeName(curNode)
+	var curProbe mihomo.ProbeResult
+	if curIsFake {
+		curProbe = mihomo.ProbeResult{
+			Name:       curNode,
+			AvgDelayMs: 0,
+			LossPct:    100,
+			Success:    0,
+			Total:      AutoSelectProbeRounds,
 		}
-		if n.Name != curNode && mihomo.IsInfoNodeName(n.Name) {
+	} else {
+		select {
+		case <-stopCh:
+			return
+		default:
+		}
+		curProbe = a.ProbeNode(cfg.ControllerSecret, curNode, AutoSelectProbeRounds, 3000)
+		if a.UpdateDelayCache != nil {
+			dMap := map[string]int{}
+			if curProbe.AvgDelayMs > 0 {
+				dMap[curNode] = curProbe.AvgDelayMs
+			}
+			a.UpdateDelayCache(dMap, map[string]int{curNode: curProbe.LossPct})
+		}
+	}
+
+	select {
+	case <-stopCh:
+		return
+	default:
+	}
+
+	// Reload state in case user switched node or pinned while Stage 1 probe ran
+	st = a.LoadState()
+	st.Enabled = cfg.AutoSelectEnabled
+	st.IntervalMin = cfg.AutoSelectIntervalMin
+	st.ThresholdMs = cfg.AutoSelectThresholdMs
+	st.Pinned = cfg.PinCurrentNode
+	st.LastCheckAt = now.Format(time.RFC3339)
+
+	if st.CurrentNode != "" && st.CurrentNode != curNode {
+		st.ConsecutiveBad = 0
+	}
+	st.CurrentNode = curNode
+	st.CurrentDelayMs = curProbe.AvgDelayMs
+	st.CurrentLossPct = curProbe.LossPct
+
+	degraded := curIsFake || isNodeDegraded(curProbe, cfg.AutoSelectThresholdMs)
+	if !degraded {
+		st.ConsecutiveBad = 0
+		a.SaveState(st)
+		return
+	}
+
+	if curIsFake {
+		st.ConsecutiveBad = AutoSelectDegradeLimit
+		logx.Warn("autoselect", "当前节点为机场状态提示伪节点，立即触发自动逃逸切换", "node", curNode)
+	} else {
+		st.ConsecutiveBad++
+		logx.Warn("autoselect", "当前节点测速劣化",
+			"node", curNode,
+			"delay_ms", curProbe.AvgDelayMs,
+			"loss_pct", curProbe.LossPct,
+			"consecutive_bad", st.ConsecutiveBad,
+			"threshold_ms", cfg.AutoSelectThresholdMs,
+		)
+	}
+
+	if st.ConsecutiveBad < AutoSelectDegradeLimit {
+		a.SaveState(st)
+		return
+	}
+
+	// Re-check live config before running Stage 2 candidate election
+	latestCfg, loadErr := a.LoadConfig()
+	if loadErr == nil && (latestCfg.PinCurrentNode || !latestCfg.AutoSelectEnabled || !latestCfg.Enabled) {
+		st.Pinned = latestCfg.PinCurrentNode
+		if latestCfg.PinCurrentNode {
+			st.ConsecutiveBad = 0
+		}
+		a.SaveState(st)
+		return
+	}
+
+	// 10-minute debounce between automatic switches (bypassed if escaping an airport fake/banner node)
+	if !curIsFake && st.LastSwitchAt != "" {
+		if lastSw, perr := time.Parse(time.RFC3339, st.LastSwitchAt); perr == nil {
+			if left := AutoSelectDebounce - now.Sub(lastSw); left > 0 {
+				logx.Info("autoselect", "当前节点连续劣化，但处于 10 分钟防抖冷却期，暂不切换",
+					"node", curNode, "cooldown_left_sec", int(left.Seconds()))
+				a.SaveState(st)
+				return
+			}
+		}
+	}
+
+	// Stage 2: Current node is confirmed degraded and ready to switch -> probe non-info candidates in same group.
+	otherCandidates := make([]string, 0, len(nl.Nodes))
+	seen := map[string]bool{curNode: true}
+	for _, n := range nl.Nodes {
+		if n.Name == "" || seen[n.Name] || mihomo.IsInfoNodeName(n.Name) {
 			continue
 		}
 		seen[n.Name] = true
-		candidates = append(candidates, n.Name)
-	}
-	if !seen[curNode] {
-		candidates = append([]string{curNode}, candidates...)
+		otherCandidates = append(otherCandidates, n.Name)
 	}
 
-	// Probe all group nodes via mihomo's existing /proxies/{name}/delay API with bounded concurrency.
-	results := make(map[string]mihomo.ProbeResult, len(candidates))
+	results := make(map[string]mihomo.ProbeResult, len(otherCandidates)+1)
+	results[curNode] = curProbe
 	var resMu sync.Mutex
 	sem := make(chan struct{}, 6)
 	var wg sync.WaitGroup
 
-	for _, name := range candidates {
+	for _, name := range otherCandidates {
 		select {
 		case <-stopCh:
 			return
@@ -149,7 +244,6 @@ func (a *AutoSelector) RunOnce(stopCh <-chan struct{}) {
 	default:
 	}
 
-	// Persist delay & loss cache so WebUI Nodes tab reflects latest measurements too
 	delays := make(map[string]int, len(results))
 	losses := make(map[string]int, len(results))
 	for name, r := range results {
@@ -160,70 +254,6 @@ func (a *AutoSelector) RunOnce(stopCh <-chan struct{}) {
 	}
 	if a.UpdateDelayCache != nil {
 		a.UpdateDelayCache(delays, losses)
-	}
-
-	curProbe, ok := results[curNode]
-	if !ok {
-		return
-	}
-
-	// Reload state in case user switched node or pinned while probes ran
-	st = a.LoadState()
-	st.Enabled = cfg.AutoSelectEnabled
-	st.IntervalMin = cfg.AutoSelectIntervalMin
-	st.ThresholdMs = cfg.AutoSelectThresholdMs
-	st.Pinned = cfg.PinCurrentNode
-	st.LastCheckAt = now.Format(time.RFC3339)
-
-	if st.CurrentNode != "" && st.CurrentNode != curNode {
-		st.ConsecutiveBad = 0
-	}
-	st.CurrentNode = curNode
-	st.CurrentDelayMs = curProbe.AvgDelayMs
-	st.CurrentLossPct = curProbe.LossPct
-
-	degraded := isNodeDegraded(curProbe, cfg.AutoSelectThresholdMs)
-	if !degraded {
-		st.ConsecutiveBad = 0
-		a.SaveState(st)
-		return
-	}
-
-	st.ConsecutiveBad++
-	logx.Warn("autoselect", "当前节点测速劣化",
-		"node", curNode,
-		"delay_ms", curProbe.AvgDelayMs,
-		"loss_pct", curProbe.LossPct,
-		"consecutive_bad", st.ConsecutiveBad,
-		"threshold_ms", cfg.AutoSelectThresholdMs,
-	)
-
-	if st.ConsecutiveBad < AutoSelectDegradeLimit {
-		a.SaveState(st)
-		return
-	}
-
-	// Re-check live config under lock before switching in case user just pinned the node
-	latestCfg, loadErr := a.LoadConfig()
-	if loadErr == nil && (latestCfg.PinCurrentNode || !latestCfg.AutoSelectEnabled || !latestCfg.Enabled) {
-		st.Pinned = latestCfg.PinCurrentNode
-		if latestCfg.PinCurrentNode {
-			st.ConsecutiveBad = 0
-		}
-		a.SaveState(st)
-		return
-	}
-
-	// 10-minute debounce between automatic switches
-	if st.LastSwitchAt != "" {
-		if lastSw, perr := time.Parse(time.RFC3339, st.LastSwitchAt); perr == nil {
-			if left := AutoSelectDebounce - now.Sub(lastSw); left > 0 {
-				logx.Info("autoselect", "当前节点连续劣化，但处于 10 分钟防抖冷却期，暂不切换",
-					"node", curNode, "cooldown_left_sec", int(left.Seconds()))
-				a.SaveState(st)
-				return
-			}
-		}
 	}
 
 	best, found := pickBestCandidate(curNode, curProbe, results, cfg.AutoSelectThresholdMs)
@@ -276,6 +306,11 @@ func (a *AutoSelector) RunOnce(stopCh <-chan struct{}) {
 		"to_loss_pct", best.LossPct,
 	)
 	a.SaveState(st)
+	if a.SyncModuleProp != nil {
+		if latest, err := a.LoadConfig(); err == nil {
+			a.SyncModuleProp(latest, true)
+		}
+	}
 }
 
 func pickBestCandidate(curNode string, curProbe mihomo.ProbeResult, results map[string]mihomo.ProbeResult, thresholdMs int) (mihomo.ProbeResult, bool) {

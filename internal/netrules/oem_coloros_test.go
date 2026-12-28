@@ -112,3 +112,47 @@ func TestClearColorOSNetBlocksSkipsNonColorOSAndBeforeBootCompleted(t *testing.T
 		t.Fatalf("expected 0 before boot_completed, got %d", n)
 	}
 }
+
+func TestNetPolicyUnblockAndOEMFirewallDetection(t *testing.T) {
+	got := ParseNetPolicyUIDList("Restrict background blacklisted UIDs: 10144 10288 99910144\n")
+	want := []int{10144, 10288, 99910144}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("ParseNetPolicyUIDList: got %v, want %v", got, want)
+	}
+
+	cfg := config.DefaultConfig()
+	cfg.Enabled = true
+	cfg.SelectedPackages = []string{"com.google.android.youtube"}
+	var unblocked []int
+	n := clearNetPolicyBlocksWith(cfg, []int{10389}, netPolicyOps{
+		ResolvePackages: func([]string) ([]int, map[string][]int) {
+			return []int{10144, 10145}, nil
+		},
+		ListRestrictedUIDs: func() ([]int, bool) {
+			return []int{10144, 10389, 10999}, true // 10999 is unrelated -> must NOT be touched
+		},
+		UnblockUID: func(uid int) error {
+			unblocked = append(unblocked, uid)
+			return nil
+		},
+	})
+	if n != 2 || !reflect.DeepEqual(unblocked, []int{10144, 10389}) {
+		t.Fatalf("expected unblocked [10144 10389], got n=%d %v", n, unblocked)
+	}
+
+	sampleFilter := `*filter
+:OUTPUT ACCEPT [0:0]
+:ASH_FLW_FLT - [0:0]
+:fw_dozable - [0:0]
+:oem_out - [0:0]
+-A ASH_FLW_FLT -p udp -m multiport --dports 80,443 -m owner --uid-owner 10389 -j REJECT
+-A fw_dozable -m owner --uid-owner 10389 -j DROP
+-A oem_out -o rmnet_data+ -m owner --uid-owner 10145 -j REJECT
+-A oem_out -o rmnet_data+ -m owner --uid-owner 10888 -j DROP
+COMMIT
+`
+	detected := DetectOEMFirewallBlocks(sampleFilter, []int{10145, 10389})
+	if !reflect.DeepEqual(detected, []int{10145}) {
+		t.Fatalf("expected only OEM chain block [10145] (ignoring ASH_FLW_FLT & fw_dozable), got %v", detected)
+	}
+}
