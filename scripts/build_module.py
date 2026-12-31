@@ -1,3 +1,4 @@
+import json
 import os
 import shutil
 import subprocess
@@ -8,8 +9,14 @@ REPO_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ASSETS_DIR = os.environ.get("ASHFLOW_ASSETS", os.path.join(REPO_DIR, "assets"))
 DIST_DIR = os.path.join(REPO_DIR, "dist")
 STAGE_DIR = os.path.join(DIST_DIR, "stage")
-VERSION = "v2.7.0"
-VERSION_CODE = 20700
+VERSION = "v2.8.0"
+VERSION_CODE = 20800
+GITHUB_REPO = os.environ.get("ASHFLOW_GITHUB_REPO", "AshJuly/FlowGate")
+GITHUB_BRANCH = os.environ.get("ASHFLOW_GITHUB_BRANCH", "main")
+UPDATE_JSON_URL = os.environ.get(
+    "ASHFLOW_UPDATE_JSON",
+    f"https://raw.githubusercontent.com/{GITHUB_REPO}/{GITHUB_BRANCH}/update.json",
+)
 OUT_ZIP = os.environ.get(
     "ASHFLOW_OUT", os.path.join(REPO_DIR, "dist", f"FlowGate-{VERSION}-AshJuly.zip")
 )
@@ -77,6 +84,7 @@ version={VERSION}
 versionCode={VERSION_CODE}
 author=AshJuly
 description=按应用与网站域名分流的透明代理：mihomo + TPROXY，支持订阅导入、域名自动分流，不占用系统 VPN 通道。
+updateJson={UPDATE_JSON_URL}
 """,
     )
 
@@ -145,8 +153,29 @@ if [ -f "$MODPATH/bin/flowgate" ]; then
   "$MODPATH/bin/flowgate" init >/dev/null 2>&1 || ui_print "! 配置将在首次开机时初始化"
 fi
 
-if [ -d "/data/adb/modules/ksu_proxy" ] && [ ! -f "/data/adb/modules/ksu_proxy/disable" ]; then
-  ui_print "! 检测到旧版 ksu_proxy 模块，建议停用或卸载旧模块后重启，可通过备份一键导入旧配置"
+CONFLICT_LIST=""
+for mod_dir in /data/adb/modules/*; do
+  [ -d "$mod_dir" ] || continue
+  mod_id="${mod_dir##*/}"
+  [ "$mod_id" = "ashflow" ] && continue
+  [ -f "$mod_dir/disable" ] && continue
+  [ -f "$mod_dir/remove" ] && continue
+  prop_text=""
+  [ -f "$mod_dir/module.prop" ] && prop_text="$(cat "$mod_dir/module.prop" 2>/dev/null)"
+  combined="$(printf '%s %s' "$mod_id" "$prop_text" | tr 'A-Z' 'a-z')"
+  case "$combined" in
+    *ksu_proxy*|*box_for_root*|*box4magisk*|*box4ksu*|*clash*|*mihomo*|*sing-box*|*singbox*|*surfboard*|*flowgate*|*tproxy*|*v2ray*|*xray*)
+      if [ -z "$CONFLICT_LIST" ]; then
+        CONFLICT_LIST="$mod_id"
+      else
+        CONFLICT_LIST="$CONFLICT_LIST, $mod_id"
+      fi
+      ;;
+  esac
+done
+if [ -n "$CONFLICT_LIST" ]; then
+  ui_print "! 警告：检测到可能冲突的透明代理模块: $CONFLICT_LIST"
+  ui_print "! 请先停用或卸载上述模块并重启，避免 8077/17890-17894/19090 端口冲突"
 fi
 
 # 热更新：旧守护进程在运行时直接切换到新版本，无需重启
@@ -257,6 +286,20 @@ rm -rf "$DATA_DIR"
                     zf.writestr(zi, f.read(), compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
 
     print("Built:", OUT_ZIP, "size:", os.path.getsize(OUT_ZIP))
+
+    # 4. Generate Magisk / KernelSU / SukiSU manager update.json
+    zip_name = os.path.basename(OUT_ZIP)
+    update_meta = {
+        "version": VERSION,
+        "versionCode": VERSION_CODE,
+        "zipUrl": f"https://github.com/{GITHUB_REPO}/releases/download/{VERSION}/{zip_name}",
+        "changelog": f"https://raw.githubusercontent.com/{GITHUB_REPO}/{GITHUB_BRANCH}/CHANGELOG.md",
+    }
+    update_bytes = (json.dumps(update_meta, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+    for dst in (os.path.join(REPO_DIR, "update.json"), os.path.join(DIST_DIR, "update.json")):
+        with open(dst, "wb") as uf:
+            uf.write(update_bytes)
+    print("Wrote update.json ->", os.path.join(REPO_DIR, "update.json"))
     with zipfile.ZipFile(OUT_ZIP, "r") as zf:
         bad = zf.testzip()
         print("testzip:", bad)

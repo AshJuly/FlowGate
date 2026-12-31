@@ -154,3 +154,89 @@ func TestDNSAntiPollutionConfigAndNoDeadlock(t *testing.T) {
 		t.Fatalf("+.googleapis.cn must stay on domestic DoH, got %v", cnServers)
 	}
 }
+
+func TestTCPPortListeningInProc(t *testing.T) {
+	tmp := t.TempDir()
+	tcpPath := tmp + "/tcp"
+	tcp6Path := tmp + "/tcp6"
+
+	tcpContent := strings.Join([]string{
+		"  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode",
+		"   0: 0100007F:4A92 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 1114055",
+		"   1: 0100007F:45E2 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 1104860",
+		"   2: 0100007F:DA76 0100007F:45E7 06 00000000:00000000 03:0000151C 00000000     0        0 0",
+		"   3: 0100007F:45E8 0100007F:9999 01 00000000:00000000 00:00000000 00000000     0        0 12345",
+	}, "\n")
+	tcp6Content := strings.Join([]string{
+		"  sl  local_address                         remote_address                        st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode",
+		"   3: 00000000000000000000000000000000:45E6 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 1104867",
+		"   4: 00000000000000000000000000000000:45E7 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 1114855",
+	}, "\n")
+
+	if err := os.WriteFile(tcpPath, []byte(tcpContent), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(tcp6Path, []byte(tcp6Content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	paths := []string{tcpPath, tcp6Path}
+	for _, p := range []int{19090, 17890, 17894, 17895} {
+		ok, avail := tcpPortListeningInProc(p, paths)
+		if !avail || !ok {
+			t.Fatalf("expected port %d to be listening (ok=%v, avail=%v)", p, ok, avail)
+		}
+	}
+	// Port 17896 (0x45E8) is ESTABLISHED (01), NOT LISTEN (0A) -> must return false.
+	if ok, avail := tcpPortListeningInProc(17896, paths); !avail || ok {
+		t.Fatalf("expected non-LISTEN port 17896 to be false (ok=%v, avail=%v)", ok, avail)
+	}
+	// Missing proc files -> procAvailable must be false so caller falls back cleanly.
+	if ok, avail := tcpPortListeningInProc(17894, []string{tmp + "/missing"}); avail || ok {
+		t.Fatalf("expected missing proc files to report avail=false (ok=%v, avail=%v)", ok, avail)
+	}
+}
+
+func TestParsePortConflictFromLog(t *testing.T) {
+	logText := strings.Join([]string{
+		`time="2026-12-31T11:51:58+08:00" level=error msg="External controller listen error: listen tcp 127.0.0.1:19090: bind: address already in use"`,
+		`time="2026-12-31T11:51:58+08:00" level=error msg="Listener mixed-local listen err: listen tcp 127.0.0.1:17890: bind: address already in use"`,
+		`time="2026-12-31T11:51:58+08:00" level=error msg="Listener redir-in listen err: listen tcp 0.0.0.0:17894: bind: address already in use"`,
+	}, "\n")
+	got := parsePortConflictFromLog(logText)
+	for _, want := range []string{"127.0.0.1:19090", "127.0.0.1:17890", "0.0.0.0:17894"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("expected %q in conflict summary, got %q", want, got)
+		}
+	}
+	if clean := parsePortConflictFromLog(`level=info msg="Initial configuration complete"`); clean != "" {
+		t.Fatalf("expected empty conflict on normal log, got %q", clean)
+	}
+}
+
+func TestExplainDomainRoute(t *testing.T) {
+	cfg := config.DefaultConfig()
+	cfg.DomainProxyEnabled = true
+	cfg.DomainRules = []string{"github.com", "youtube.com"}
+	cfg.DirectDomainRules = []string{"cn.example.com"}
+	cfg.RejectDomainRules = []string{"ads.example.com"}
+
+	cases := []struct {
+		input  string
+		action string
+	}{
+		{"https://sub.ads.example.com/pixel", "reject"},
+		{"cn.example.com", "direct"},
+		{"api.github.com", "direct"},
+		{"raw.githubusercontent.com", "proxy"},
+		{"github-production-release-asset-2e65be.s3.amazonaws.com", "proxy"},
+		{"googlevideo.com", "proxy"},
+		{"unlisted.example.org", "direct"},
+	}
+	for _, tc := range cases {
+		got := ExplainDomainRoute(cfg, tc.input)
+		if got.Action != tc.action {
+			t.Fatalf("ExplainDomainRoute(%q) = %+v, want action %q", tc.input, got, tc.action)
+		}
+	}
+}

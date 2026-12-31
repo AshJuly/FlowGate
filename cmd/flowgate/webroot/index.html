@@ -1940,6 +1940,41 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
   main section,dialog.m3-modal[open],.toast,.skel{animation:none!important}
   .switch .knob,.switch .track,.btn,nav.tabs button,nav.tabs .nav-indicator,.app-row,.node-row{transition-duration:0s!important}
 }
+/* v2.8.0 enhancements: modal scroll containment, region chips, favorites, net check, route tester, sub auto-update */
+dialog.m3-modal:modal{overscroll-behavior:contain}
+dialog.m3-modal::backdrop{overflow:hidden;overscroll-behavior:contain}
+.ov-quick{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+@media(min-width:520px){.ov-quick{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.node-region-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.node-region-chips .chip{padding:5px 11px;font-size:12px}
+.node-region-chips .chip.active{background:var(--accent-soft);color:var(--accent-text);border-color:transparent;font-weight:600}
+.node-fav-btn{background:transparent;border:none;color:var(--text-3);cursor:pointer;width:30px;height:30px;border-radius:10px;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;padding:0;transition:background .15s,color .15s}
+.node-fav-btn:hover{background:var(--surface-3);color:var(--text)}
+.node-fav-btn.on{color:#F59E0B}
+.node-fav-btn svg{width:16px;height:16px}
+.route-test-box{margin-top:12px;padding:10px 12px;border-radius:14px;background:var(--surface-2);border:1px solid var(--line)}
+.route-test-row{display:flex;gap:8px;align-items:center}
+.route-test-row .input{min-width:0;flex:1;height:36px;font-size:13px}
+.route-test-res{margin-top:8px;display:flex;align-items:flex-start;gap:8px;font-size:12.5px;line-height:1.45;color:var(--text-2);flex-wrap:wrap}
+.route-test-res .rt-badge{font-size:11.5px;font-weight:600;padding:2px 8px;border-radius:999px;flex-shrink:0}
+.route-test-res .rt-badge.proxy{background:var(--accent-soft);color:var(--accent-text)}
+.route-test-res .rt-badge.direct{background:var(--good-soft);color:var(--good-text)}
+.route-test-res .rt-badge.reject{background:var(--bad-soft);color:var(--bad-text)}
+.route-test-res .rt-main{min-width:0;flex:1;word-break:break-word}
+.route-test-res .rt-rule{display:block;margin-top:2px;font-family:var(--mono);font-size:11px;color:var(--text-3)}
+.sub-auto-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;margin-bottom:12px;border-radius:14px;background:var(--surface-2);border:1px solid var(--line);flex-wrap:wrap}
+.sub-auto-bar .t{font-size:13px;font-weight:600;color:var(--text)}
+.sub-auto-bar .d{font-size:11.5px;color:var(--text-3);margin-top:2px}
+.sub-head-acts{display:flex;align-items:center;gap:8px}
+.nc-exit-card{padding:12px 14px;border-radius:14px;background:var(--surface-2);border:1px solid var(--line);margin-bottom:12px}
+.nc-exit-ip{font-size:18px;font-weight:700;font-family:var(--mono);color:var(--text);word-break:break-all}
+.nc-exit-meta{font-size:12px;color:var(--text-2);margin-top:4px}
+.nc-list{display:flex;flex-direction:column;gap:8px}
+.nc-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-radius:12px;background:var(--surface-2);border:1px solid var(--line)}
+.nc-row-l{min-width:0;flex:1}
+.nc-row-name{font-size:13.5px;font-weight:600;color:var(--text)}
+.nc-row-sub{font-size:11.5px;color:var(--text-3);margin-top:2px;word-break:break-word}
+.nc-row-r{display:flex;align-items:center;gap:6px;flex-shrink:0}
 </style>
 </head>
 <body>
@@ -2120,6 +2155,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
         <h2><span class="h2-l">快捷操作</span></h2>
         <div class="ov-quick">
           <button class="btn" id="quickGoogle" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>Google</button>
+          <button class="btn" id="quickNetCheck" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>网络自检</button>
           <button class="btn" id="quickSubs" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>导入订阅</button>
           <button class="btn" id="quickLogs" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>查看日志</button>
         </div>
@@ -2144,6 +2180,14 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
           <button type="button" role="tab" aria-selected="true" data-rule-mode="apps" class="active">按应用分流</button>
           <button type="button" role="tab" aria-selected="false" data-rule-mode="domains">按网站域名</button>
           <button type="button" role="tab" aria-selected="false" data-rule-mode="conns">活跃连接</button>
+        </div>
+
+        <div class="route-test-box" id="routeTestBox">
+          <div class="route-test-row">
+            <input class="input" id="routeTestInput" type="text" placeholder="分流命中查询：输入域名（如 api.github.com）或应用名/包名" autocomplete="off" spellcheck="false">
+            <button class="btn sm tonal" id="routeTestBtn" type="button">查去向</button>
+          </div>
+          <div class="route-test-res" id="routeTestRes" hidden></div>
         </div>
 
         <div class="mt12" id="rulePane-apps">
@@ -2340,7 +2384,25 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 
       <div class="subs-right-col">
         <div class="card">
-          <h2><span class="h2-l">已导入的订阅</span><span class="sub" id="subsCount">—</span></h2>
+          <h2>
+            <span class="h2-l">已导入的订阅</span>
+            <span class="sub-head-acts">
+              <span class="sub" id="subsCount">—</span>
+              <button class="btn sm tonal" id="subUpdateAllBtn" type="button">更新全部</button>
+            </span>
+          </h2>
+          <div class="sub-auto-bar">
+            <div>
+              <div class="t">在线订阅自动更新</div>
+              <div class="d" id="subAutoUpdateDesc">每 24 小时自动检查并刷新在线订阅</div>
+            </div>
+            <select class="select" id="subAutoUpdateSelect" aria-label="自动更新周期" style="width:auto;min-width:118px">
+              <option value="0">已关闭</option>
+              <option value="12">每 12 小时</option>
+              <option value="24">每 24 小时</option>
+              <option value="72">每 72 小时</option>
+            </select>
+          </div>
           <div id="subsList" class="form"><div class="empty">正在读取…</div></div>
         </div>
 
@@ -2348,7 +2410,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
           <h2><span class="h2-l">说明</span></h2>
           <div class="hint">
             支持在线订阅链接、二维码扫描/截图识别、手机本地配置文件（.yaml / .yml / .txt / .conf / .json）以及手动粘贴，导入时会先通过 mihomo 校验，失败不会覆盖当前配置。<br>
-            点击「使用」立即热重载内核切换订阅，无需重建分流规则；在线订阅每 24 小时自动检查更新一次。
+            点击「使用」立即热重载内核切换订阅，无需重建分流规则；可在上方自由设置在线订阅自动更新周期或点击「更新全部」。
           </div>
         </div>
       </div>
@@ -2405,9 +2467,11 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
             <button type="button" role="tab" aria-selected="false" data-node-sort="name">按名称</button>
           </div>
           <label class="mini-check"><input type="checkbox" id="nodeOnlyAlive"> 仅可用</label>
+          <button class="btn sm" id="nodeNetCheckBtn" type="button">连通自检</button>
           <button class="btn sm" id="speedCurrent">测当前</button>
           <button class="btn sm primary" id="speedAll">全部测速</button>
         </div>
+        <div class="node-region-chips" id="nodeRegionChips" hidden></div>
         <div class="m3-bar mt8" id="speedProgress" hidden><div class="m3-bar-fill" id="speedProgressFill" style="width:0%"></div></div>
         <div class="hint mt8" id="speedSummary">正在加载节点…</div>
         <div class="speed-list" id="speedList"></div>
@@ -2955,6 +3019,28 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
   </div>
 </dialog>
 
+<dialog class="m3-modal" id="netCheckOverlay" closedby="any" aria-labelledby="netCheckTitle">
+  <div class="m3-dialog-head">
+    <div>
+      <h1 id="netCheckTitle">网络连通性与出口 IP 自检</h1>
+      <div class="m3-dialog-sub" id="netCheckSub">经本地混合代理端口与直连链路并发探测</div>
+    </div>
+    <button class="icon-btn" id="netCheckClose" type="button" aria-label="关闭">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+  </div>
+  <div class="m3-dialog-body">
+    <div id="netCheckBody"><div class="empty">正在并发检测代理出口与常用站点连通性…</div></div>
+  </div>
+  <div class="m3-dialog-foot">
+    <div class="m3-dialog-foot-info" id="netCheckFoot">探测耗时约 2–5 秒，不影响当前连接</div>
+    <div class="m3-dialog-foot-acts">
+      <button class="btn sm" id="netCheckCloseBtn" type="button">关闭</button>
+      <button class="btn sm primary" id="netCheckRerunBtn" type="button">重新检测</button>
+    </div>
+  </div>
+</dialog>
+
 <div class="toast-wrap" id="toasts"></div>
 
 <!-- jsQR v1.4.0 (Apache-2.0, local offline bundle) -->
@@ -3042,7 +3128,11 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     nodeData: null,
     nodeQuery: "",
     nodeSort: "default",
+    nodeRegion: "all",
     nodeOnlyAlive: false,
+    favoriteNodes: [],
+    netCheckBusy: false,
+    subUpdatingAll: false,
     nodeBusy: false,
     nodeTesting: false,
     nodeSwitching: false,
@@ -3684,10 +3774,27 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
         ? "已关闭"
         : (st.pin_current_node ? "已固定当前节点" : ("每 " + wantAi + " 分钟 · 阈值 " + wantAt + "ms"));
     }
+    syncSubAutoUpdateUI();
+  }
+
+  function syncSubAutoUpdateUI(){
+    var st = state.status;
+    if (!st) return;
+    state.favoriteNodes = Array.isArray(st.favorite_nodes) ? st.favorite_nodes.slice() : [];
+    var sel = $("subAutoUpdateSelect");
+    var desc = $("subAutoUpdateDesc");
+    var val = st.sub_auto_update_disabled ? "0" : String(st.sub_auto_update_hours || 24);
+    if (sel && document.activeElement !== sel && sel.value !== val) sel.value = val;
+    if (desc) {
+      desc.textContent = st.sub_auto_update_disabled
+        ? "已关闭自动更新（仅手动刷新或点击「更新全部」）"
+        : ("每 " + (st.sub_auto_update_hours || 24) + " 小时自动检查并刷新在线订阅");
+    }
   }
 
   function renderAll(){
     renderHeader();
+    syncSubAutoUpdateUI();
     if (state.tab === "overview") renderOverview();
     if (state.tab === "apps") renderDomains();
     if (state.tab === "speed" && state.nodeData) renderNodes();
@@ -4608,6 +4715,68 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     return '<span class="loss-badge' + (eff.pct >= 50 ? ' bad' : '') + '">丢包 ' + eff.pct + '%</span>';
   }
 
+  function detectNodeRegion(name){
+    var s = String(name || "");
+    var u = s.toUpperCase();
+    if (/香港|港|🇭🇰|\bHK\b|HONG\s*KONG|HKG/i.test(s)) return "hk";
+    if (/日本|东京|大阪|埼玉|🇯🇵|\bJP\b|JAPAN|TOKYO|OSAKA|NRT|KIX/i.test(s)) return "jp";
+    if (/新加坡|狮城|坡|🇸🇬|\bSG\b|SINGAPORE|SIN/i.test(s)) return "sg";
+    if (/台湾|台北|台中|高雄|🇹🇼|\bTW\b|TAIWAN|TAIPEI|TPE/i.test(s)) return "tw";
+    if (/美国|美|洛杉矶|圣何塞|硅谷|西雅图|纽约|芝加哥|达拉斯|🇺🇸|\bUS\b|\bUSA\b|UNITED\s*STATES|AMERICA|LAX|SJC|SEA/i.test(s)) return "us";
+    if (/韩国|首尔|春川|🇰🇷|\bKR\b|KOREA|SEOUL|ICN/i.test(s)) return "kr";
+    if (/英国|伦敦|🇬🇧|\bUK\b|\bGB\b|LONDON|德国|法兰克福|🇩🇪|\bDE\b|欧洲|荷兰|法国|瑞士/i.test(s)) return "eu";
+    if (u.indexOf("HK") >= 0) return "hk";
+    return "other";
+  }
+
+  var REGION_LABELS = {
+    all: "全部",
+    fav: "★ 收藏",
+    hk: "香港",
+    jp: "日本",
+    sg: "新加坡",
+    tw: "台湾",
+    us: "美国",
+    kr: "韩国",
+    eu: "欧洲",
+    other: "其他"
+  };
+
+  function isFavoriteNode(name){
+    var favs = state.favoriteNodes || [];
+    return favs.indexOf(name) >= 0;
+  }
+
+  function renderNodeRegionChips(){
+    var wrap = $("nodeRegionChips");
+    var d = state.nodeData;
+    if (!wrap || !d || !d.nodes || !d.nodes.length) {
+      if (wrap) wrap.hidden = true;
+      return;
+    }
+    var counts = {all: d.nodes.length, fav: 0};
+    d.nodes.forEach(function(n){
+      var rk = detectNodeRegion(n.name);
+      counts[rk] = (counts[rk] || 0) + 1;
+      if (isFavoriteNode(n.name)) counts.fav++;
+    });
+    var order = ["all", "fav", "hk", "jp", "sg", "tw", "us", "kr", "eu", "other"];
+    var chips = [];
+    order.forEach(function(k){
+      if (k !== "all" && k !== "fav" && !counts[k]) return;
+      if (k === "fav" && !counts.fav && state.nodeRegion !== "fav") return;
+      var active = state.nodeRegion === k ? " active" : "";
+      var cnt = counts[k] || 0;
+      chips.push('<button type="button" class="chip' + active + '" data-node-region="' + k + '">' + esc(REGION_LABELS[k] || k) + ' ' + cnt + '</button>');
+    });
+    if (chips.length <= 2) {
+      wrap.hidden = true;
+      return;
+    }
+    wrap.hidden = false;
+    wrap.innerHTML = chips.join("");
+  }
+
   function nodeRowHTML(name, ptype, delay, current, isAuto, tested, stale, pending, lossPct, lossStale){
     var badge;
     if (isAuto) {
@@ -4620,6 +4789,10 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     }
     var lossBadge = lossBadgeHTML(delay, isAuto, stale, pending, lossPct, lossStale);
     var spinning = !isAuto && !!state.nodeTestingOne[name];
+    var fav = !isAuto && isFavoriteNode(name);
+    var favBtn = isAuto ? "" :
+      '<button class="node-fav-btn' + (fav ? ' on' : '') + '" data-fav-node="' + attr(name) + '" title="' + (fav ? '取消收藏' : '收藏置顶') + '" aria-label="' + (fav ? '取消收藏' : '收藏节点') + '">' +
+      '<svg viewBox="0 0 24 24" fill="' + (fav ? 'currentColor' : 'none') + '" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg></button>';
     var testBtn = isAuto ? "" :
       '<button class="icon-btn' + (spinning ? ' spinning' : '') + '" data-test-node="' + attr(name) + '" title="测速"' + (spinning ? ' disabled' : '') + '>' +
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></button>';
@@ -4634,15 +4807,18 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     return '<div class="node-row' + (current ? " cur" : "") + '" data-node="' + attr(name) + '">' +
       '<span class="node-check">✓</span>' +
       '<span class="node-main"><span class="node-name">' + esc(name) + '</span>' +
-      '<span class="node-meta-row">' + protoTag + badgesHTML + '</span></span>' + testBtn + '</div>';
+      '<span class="node-meta-row">' + protoTag + badgesHTML + '</span></span>' + favBtn + testBtn + '</div>';
   }
 
   function getSortedNodes(){
     var d = state.nodeData;
     if (!d || !d.nodes) return [];
     var q = state.nodeQuery.trim().toLowerCase();
+    var reg = state.nodeRegion || "all";
     var list = d.nodes.filter(function(n){
       if (state.nodeOnlyAlive && !(n.delay > 0 && !n.stale)) return false;
+      if (reg === "fav" && !isFavoriteNode(n.name)) return false;
+      if (reg !== "all" && reg !== "fav" && detectNodeRegion(n.name) !== reg) return false;
       if (q && n.name.toLowerCase().indexOf(q) < 0 && (n.type || "").toLowerCase().indexOf(q) < 0) return false;
       return true;
     }).slice();
@@ -4666,6 +4842,9 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
       });
     } else {
       list.sort(function(a, b){
+        var fa = isFavoriteNode(a.name);
+        var fb = isFavoriteNode(b.name);
+        if (fa !== fb) return fa ? -1 : 1;
         return (a.origIdx || 0) - (b.origIdx || 0);
       });
     }
@@ -4914,22 +5093,24 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
       }
       return;
     }
+    renderNodeRegionChips();
     var list = getSortedNodes();
     var spinKeys = Object.keys(state.nodeTestingOne).filter(function(k){ return state.nodeTestingOne[k]; }).sort().join(",");
+    var favSig = (state.favoriteNodes || []).join(",");
     var sig = (d.auto_current ? "1" : "0") + "|" + (d.now || "") + "|" + (tested ? "1" : "0") + "|" +
-      state.nodeQuery + "|" + state.nodeSort + "|" + (state.nodeOnlyAlive ? "1" : "0") + "|" + spinKeys + "|" +
+      state.nodeQuery + "|" + state.nodeSort + "|" + (state.nodeRegion || "all") + "|" + favSig + "|" + (state.nodeOnlyAlive ? "1" : "0") + "|" + spinKeys + "|" +
       list.map(function(n){ return n.name + ":" + (n.type || "") + ":" + (n.delay || 0) + ":" + (n.loss_pct || 0) + ":" + (n.loss_stale ? 1 : 0) + ":" + (n.current ? 1 : 0) + ":" + (n.stale ? 1 : 0) + ":" + (n.pending ? 1 : 0); }).join("\u0001");
     if (force || state.nodeRenderKey !== sig) {
       state.nodeRenderKey = sig;
       var html = "";
-      if (!state.nodeOnlyAlive && !state.nodeQuery.trim()) {
+      if (!state.nodeOnlyAlive && !state.nodeQuery.trim() && (state.nodeRegion || "all") === "all") {
         html += nodeRowHTML(d.auto || "自动选择", "", 0, !!d.auto_current, true, tested, false, false, 0, false);
       }
       html += list.map(function(n){
         return nodeRowHTML(n.name, n.type || "", n.delay || 0, !!n.current, false, tested || !!d.testing, !!n.stale, !!n.pending, n.loss_pct || 0, !!n.loss_stale);
       }).join("");
       if (!list.length) {
-        html = '<div class="empty">' + (state.nodeOnlyAlive ? "暂无可用延迟节点，请点击「全部测速」" : "没有匹配的节点") + '</div>';
+        html = '<div class="empty">' + (state.nodeRegion === "fav" ? "还没有收藏节点，点击节点右侧星标即可收藏置顶" : (state.nodeOnlyAlive ? "暂无可用延迟节点，请点击「全部测速」" : "没有匹配的节点")) + '</div>';
       }
       $("speedList").innerHTML = html;
     }
@@ -7161,6 +7342,8 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
       renderNodes(true);
     });
     $("speedList").addEventListener("click", function(e){
+      var favBtn = e.target.closest("[data-fav-node]");
+      if (favBtn) { e.stopPropagation(); toggleFavoriteNode(favBtn.getAttribute("data-fav-node")); return; }
       var testBtn = e.target.closest("[data-test-node]");
       if (testBtn) { e.stopPropagation(); testOneNode(testBtn.getAttribute("data-test-node")); return; }
       var action = e.target.closest("[data-node-action]");
@@ -7174,6 +7357,23 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
       var row = e.target.closest("[data-node]");
       if (row) selectNodeRow(row.getAttribute("data-node"));
     });
+    if ($("nodeRegionChips")) {
+      $("nodeRegionChips").addEventListener("click", function(e){
+        var chip = e.target.closest("[data-node-region]");
+        if (!chip) return;
+        state.nodeRegion = chip.getAttribute("data-node-region") || "all";
+        renderNodes(true);
+      });
+    }
+    if ($("nodeNetCheckBtn")) $("nodeNetCheckBtn").addEventListener("click", openNetCheckModal);
+    if ($("quickNetCheck")) $("quickNetCheck").addEventListener("click", openNetCheckModal);
+    if ($("netCheckClose")) $("netCheckClose").addEventListener("click", closeNetCheckModal);
+    if ($("netCheckCloseBtn")) $("netCheckCloseBtn").addEventListener("click", closeNetCheckModal);
+    if ($("netCheckRerunBtn")) $("netCheckRerunBtn").addEventListener("click", runNetCheck);
+    if ($("routeTestBtn")) $("routeTestBtn").addEventListener("click", runRouteTest);
+    if ($("routeTestInput")) $("routeTestInput").addEventListener("keydown", function(e){ if (e.key === "Enter") runRouteTest(); });
+    if ($("subUpdateAllBtn")) $("subUpdateAllBtn").addEventListener("click", updateAllSubs);
+    if ($("subAutoUpdateSelect")) $("subAutoUpdateSelect").addEventListener("change", saveSubAutoUpdateSetting);
 
     Array.prototype.forEach.call(document.querySelectorAll("#tabs button"), function(btn){
       btn.addEventListener("click", function(){ switchTab(btn.getAttribute("data-tab")); });
@@ -7693,6 +7893,176 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     syncNavIndicator(true);
     if (typeof requestAnimationFrame === "function") {
       requestAnimationFrame(function(){ syncNavIndicator(true); });
+    }
+  }
+
+  async function toggleFavoriteNode(name){
+    if (!name) return;
+    try {
+      var res = await call("node_favorite", {node: name});
+      state.favoriteNodes = (res && Array.isArray(res.favorite_nodes)) ? res.favorite_nodes.slice() : [];
+      if (state.status) state.status.favorite_nodes = state.favoriteNodes.slice();
+      renderNodes(true);
+      toast(res && res.favorite ? ("已收藏置顶 " + name) : ("已取消收藏 " + name), "ok");
+    } catch (e) {
+      toast((e && e.message) ? e.message : "收藏操作失败", "err");
+    }
+  }
+
+  function openNetCheckModal(){
+    var dlg = $("netCheckOverlay");
+    if (!dlg) return;
+    if (!isDialogOpen(dlg)) {
+      if (typeof dlg.showModal === "function") dlg.showModal();
+      else dlg.setAttribute("open", "");
+    }
+    runNetCheck();
+  }
+
+  function closeNetCheckModal(){
+    var dlg = $("netCheckOverlay");
+    if (!dlg) return;
+    if (typeof dlg.close === "function" && dlg.open) dlg.close();
+    else dlg.removeAttribute("open");
+  }
+
+  function renderNetCheckResult(data){
+    var body = $("netCheckBody");
+    if (!body) return;
+    var ip = (data && data.exit_ip) ? data.exit_ip : {};
+    var exitLine = ip.ip ? esc(ip.ip) : esc(ip.error || "未能探测到出口 IP");
+    var metaParts = [];
+    if (data && data.node) metaParts.push("当前节点：" + data.node);
+    if (ip.country) metaParts.push("地区：" + ip.country);
+    if (ip.colo) metaParts.push("边缘节点：" + ip.colo);
+    if (ip.source) metaParts.push("来源：" + ip.source);
+    var html = '<div class="nc-exit-card">' +
+      '<div class="hint" style="margin-bottom:4px">代理出口 IP</div>' +
+      '<div class="nc-exit-ip">' + exitLine + '</div>' +
+      '<div class="nc-exit-meta">' + esc(metaParts.length ? metaParts.join(" · ") : (data && data.core_running ? "未能获取地区信息" : "代理当前未运行")) + '</div>' +
+      '</div>';
+    var checks = (data && Array.isArray(data.checks)) ? data.checks : [];
+    html += '<div class="nc-list">' + checks.map(function(c){
+      var cls = c.ok ? (c.latency_ms < 400 ? "good" : (c.latency_ms < 900 ? "mid" : "bad")) : "bad";
+      var badgeText = c.ok ? ((c.latency_ms || 0) + " ms") : "异常";
+      var routeLabel = c.route === "direct" ? "本机直连" : "代理链路";
+      var subText = c.ok ? (routeLabel + " · " + (c.detail || "可达")) : (routeLabel + " · " + (c.error || "不可达"));
+      return '<div class="nc-row">' +
+        '<div class="nc-row-l"><div class="nc-row-name">' + esc(c.name) + '</div><div class="nc-row-sub">' + esc(subText) + '</div></div>' +
+        '<div class="nc-row-r"><span class="speed-badge ' + cls + '">' + esc(badgeText) + '</span></div>' +
+      '</div>';
+    }).join("") + '</div>';
+    body.innerHTML = html;
+    var foot = $("netCheckFoot");
+    if (foot && data && data.checked_at) foot.textContent = "检测时间 " + fmtDate(data.checked_at);
+  }
+
+  async function runNetCheck(){
+    if (state.netCheckBusy) return;
+    state.netCheckBusy = true;
+    var btn = $("netCheckRerunBtn");
+    setBusy(btn, true, "检测中");
+    var body = $("netCheckBody");
+    if (body) body.innerHTML = '<div class="empty">正在并发检测代理出口 IP 与常用站点连通性…</div>';
+    try {
+      var data = KSU_MODE ? await runSubJob("net_check", {}) : await call("net_check", {});
+      renderNetCheckResult(data);
+    } catch (e) {
+      if (body) body.innerHTML = '<div class="empty"><b>检测失败</b>' + esc((e && e.message) ? e.message : "网络检测异常") + '</div>';
+    } finally {
+      state.netCheckBusy = false;
+      setBusy(btn, false);
+    }
+  }
+
+  async function runRouteTest(){
+    var inp = $("routeTestInput");
+    var box = $("routeTestRes");
+    var btn = $("routeTestBtn");
+    if (!inp || !box) return;
+    var raw = String(inp.value || "").trim();
+    if (!raw) {
+      box.hidden = true;
+      toast("请输入域名（如 api.github.com）或应用名/包名");
+      return;
+    }
+    var payload = {};
+    var matchedApp = null;
+    var low = raw.toLowerCase();
+    if (state.apps && state.apps.length) {
+      matchedApp = state.apps.find(function(a){ return (a.package || "").toLowerCase() === low; }) ||
+        state.apps.find(function(a){ return (a.name || "").toLowerCase() === low; }) ||
+        (!/[./:]/.test(raw) ? state.apps.find(function(a){ return (a.name || "").toLowerCase().indexOf(low) >= 0; }) : null);
+    }
+    if (matchedApp) {
+      payload.pkg = matchedApp.package;
+    } else if (/^[a-z][a-z0-9_]*(\.[a-z0-9_]+){2,}$/i.test(raw) && /^(com|org|net|io|me|cn|tw|jp|ai|app|dev|tv|moe)\./i.test(raw) && !raw.endsWith(".com") && !raw.endsWith(".org") && !raw.endsWith(".net") && !raw.endsWith(".cn") && !raw.endsWith(".io") && !raw.endsWith(".ai")) {
+      payload.pkg = raw;
+    } else {
+      payload.domain = raw;
+    }
+    setBusy(btn, true, "查询中");
+    try {
+      var data = await call("route_test", payload);
+      var item = data.app || data.domain;
+      if (!item) { box.hidden = true; return; }
+      var act = item.action || "direct";
+      var label = act === "proxy" ? "走代理" : (act === "reject" ? "已拦截" : "本机直连");
+      var targetText = data.app ? ((item.name && item.name !== item.package) ? (item.name + " (" + item.package + ")") : item.package) : item.domain;
+      var ruleLine = item.matched_rule ? ('<span class="rt-rule">命中规则：' + esc(item.matched_rule) + '</span>') : '';
+      box.innerHTML = '<span class="rt-badge ' + esc(act) + '">' + esc(label) + '</span>' +
+        '<div class="rt-main"><b>' + esc(targetText) + '</b> · ' + esc(item.reason || "") + ruleLine + '</div>';
+      box.hidden = false;
+    } catch (e) {
+      box.innerHTML = '<span class="rt-badge reject">错误</span><div class="rt-main">' + esc((e && e.message) ? e.message : "查询失败") + '</div>';
+      box.hidden = false;
+    } finally {
+      setBusy(btn, false);
+    }
+  }
+
+  async function updateAllSubs(){
+    if (state.subUpdatingAll) return;
+    var btn = $("subUpdateAllBtn");
+    state.subUpdatingAll = true;
+    setBusy(btn, true, "更新中");
+    try {
+      var res = KSU_MODE ? await runSubJob("sub_update_all", {}) : await call("sub_update_all", {});
+      await loadSubs();
+      await refreshStatus(true);
+      if (!res || !res.total) {
+        toast("当前没有可在线更新的远程订阅");
+      } else if (res.failed > 0) {
+        toast("已更新 " + res.updated + "/" + res.total + " 个订阅（" + res.failed + " 个失败，详情见卡片）", "err");
+      } else {
+        toast("全部 " + res.updated + " 个在线订阅已更新", "ok");
+      }
+    } catch (e) {
+      toast((e && e.message) ? e.message : "批量更新订阅失败", "err");
+    } finally {
+      state.subUpdatingAll = false;
+      setBusy(btn, false);
+    }
+  }
+
+  async function saveSubAutoUpdateSetting(){
+    var sel = $("subAutoUpdateSelect");
+    if (!sel) return;
+    var v = parseInt(sel.value, 10);
+    sel.disabled = true;
+    try {
+      var payload = v === 0
+        ? {sub_auto_update_disabled: true}
+        : {sub_auto_update_disabled: false, sub_auto_update_hours: v};
+      var st = await call("config_set", payload);
+      if (st && typeof st.enabled !== "undefined") state.status = st;
+      syncSubAutoUpdateUI();
+      toast(v === 0 ? "已关闭订阅自动更新" : ("订阅自动更新已设为每 " + v + " 小时"), "ok");
+    } catch (e) {
+      toast((e && e.message) ? e.message : "保存自动更新设置失败", "err");
+      syncSubAutoUpdateUI();
+    } finally {
+      sel.disabled = false;
     }
   }
 

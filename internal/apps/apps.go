@@ -354,6 +354,116 @@ func ResolveTargetUIDs(cfg *config.Config) ([]int, map[string][]int) {
 	return uids, perPkg
 }
 
+type AppRouteMatch struct {
+	Package string `json:"package"`
+	Name    string `json:"name"`
+	Action  string `json:"action"` // "proxy" or "direct"
+	Reason  string `json:"reason"`
+	Mode    string `json:"mode"`
+	UIDs    []int  `json:"uids,omitempty"`
+	Exempt  bool   `json:"exempt,omitempty"`
+}
+
+// ExplainAppRoute evaluates how a specific package is routed under cfg.
+func ExplainAppRoute(cfg *config.Config, pkg string) AppRouteMatch {
+	pkg = strings.TrimSpace(pkg)
+	res := AppRouteMatch{
+		Package: pkg,
+		Name:    pkg,
+		Action:  "direct",
+		Mode:    "selected",
+	}
+	if cfg != nil && cfg.IsBypassAppMode() {
+		res.Mode = "bypass"
+	}
+	if pkg == "" {
+		res.Reason = "未指定应用包名"
+		return res
+	}
+	var found *AppInfo
+	for _, a := range ListInstalled() {
+		if a.Package == pkg {
+			cp := a
+			found = &cp
+			break
+		}
+	}
+	if found != nil {
+		res.Name = found.Name
+		res.UIDs = append([]int(nil), found.UIDs...)
+	} else if label := builtinAppNames[pkg]; label != "" {
+		res.Name = label
+	}
+	inList := false
+	hasGoogleSelected := false
+	if cfg != nil {
+		for _, p := range cfg.SelectedPackages {
+			if p == pkg {
+				inList = true
+			}
+			if p == "com.android.vending" || strings.HasPrefix(p, "com.google.android.") {
+				hasGoogleSelected = true
+			}
+		}
+	}
+	if cfg == nil || !cfg.Enabled {
+		res.Action = "direct"
+		res.Reason = "代理总开关未开启，所有应用保持直连"
+		return res
+	}
+	if !cfg.IsBypassAppMode() {
+		if inList {
+			res.Action = "proxy"
+			res.Reason = "命中白名单：已勾选走代理"
+			return res
+		}
+		if pkg == "com.google.android.gsf" && hasGoogleSelected {
+			res.Action = "proxy"
+			res.Reason = "已选 Google 套件，自动联动代理 Google 服务框架 (GSF)"
+			return res
+		}
+		res.Action = "direct"
+		res.Reason = "白名单模式下未勾选，保持本机直连"
+		return res
+	}
+	if bypassModeProtectedPackages[pkg] {
+		res.Action = "direct"
+		res.Exempt = true
+		res.Reason = "Root / WebUI 管理器已自动豁免直连（防死锁）"
+		return res
+	}
+	if inList {
+		res.Action = "direct"
+		res.Reason = "命中反选绕过名单：已勾选保持本机直连"
+		return res
+	}
+	isGoogle := pkg == "com.android.vending" || strings.HasPrefix(pkg, "com.google.android.")
+	if found != nil && found.System && !isGoogle {
+		res.Action = "direct"
+		res.Exempt = true
+		res.Reason = "Android 系统核心应用已自动豁免直连"
+		return res
+	}
+	if found != nil && len(found.UIDs) > 0 {
+		hasUserUID := false
+		for _, u := range found.UIDs {
+			if (u % 100000) >= 10000 {
+				hasUserUID = true
+				break
+			}
+		}
+		if !hasUserUID {
+			res.Action = "direct"
+			res.Exempt = true
+			res.Reason = "系统低位 UID (<10000) 已自动豁免直连"
+			return res
+		}
+	}
+	res.Action = "proxy"
+	res.Reason = "反选模式：未在绕过名单中的用户应用自动走代理"
+	return res
+}
+
 // UIDsSignature produces a deterministic string signature for a UID set so watchdog
 // only reloads iptables when the effective proxied UID set actually changes.
 func UIDsSignature(uids []int) string {

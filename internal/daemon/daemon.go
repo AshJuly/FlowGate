@@ -316,11 +316,15 @@ func watchdogLoop(stopCh <-chan struct{}, initialSystemPID int) {
 	}
 }
 
-// autoRefreshSubs 每日自动更新在线订阅：满 24h 刷新，失败后 6h 内不重试。
+// autoRefreshSubs 按配置周期自动更新在线订阅（默认 24h，可关闭或设为 12h/24h/72h），失败后 6h 内不重试。
 // 下载在 config 锁外进行（RefreshSubByID 内部仅落盘/重载时持锁）。
 func autoRefreshSubs(attempts map[string]time.Time) {
 	cfg, err := config.Load()
 	if err != nil {
+		return
+	}
+	interval := cfg.EffectiveSubAutoUpdateInterval()
+	if interval <= 0 {
 		return
 	}
 	now := time.Now()
@@ -332,10 +336,10 @@ func autoRefreshSubs(attempts map[string]time.Time) {
 			continue
 		}
 		updated, perr := time.Parse(time.RFC3339, s.UpdatedAt)
-		if perr == nil && now.Sub(updated) < 24*time.Hour {
+		if perr == nil && now.Sub(updated) < interval {
 			continue
 		}
-		logx.Info("watchdog", "在线订阅满 24h，开始自动更新", "sub", s.Name)
+		logx.Info("watchdog", "在线订阅到达自动更新周期，开始刷新", "sub", s.Name, "interval_h", int(interval/time.Hour))
 		if err := api.RefreshSubByID(s.ID); err != nil {
 			logx.Warn("watchdog", "订阅自动更新失败（6h 后重试）", "sub", s.Name, "err", err.Error())
 			attempts[s.ID] = now

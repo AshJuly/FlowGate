@@ -818,29 +818,199 @@ func Start(cfg *config.Config, sysProxy *apps.SystemProxy) error {
 	go func() { _ = cmd.Wait() }()
 
 	// Wait up to 5s for RedirPort + ControllerPort (+ WebRedirPort / DNSPort if enabled)
+	// AND verify the Controller API authenticates with our secret so another conflicting
+	// proxy process listening on 17894/19090 cannot fool readiness checks.
 	needWebRedir := cfg.HasWebDomainRules()
 	needDNS := cfg.DNSIntercept
-	deadline := time.Now().Add(5 * time.Second)
+	startAt := time.Now()
+	deadline := startAt.Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		if portListening(config.RedirPort) && portListening(config.ControllerPort) &&
 			(!needWebRedir || portListening(config.WebRedirPort)) &&
-			(!needDNS || DNSListening()) {
+			(!needDNS || DNSListening()) &&
+			APIResponsive(cfg.ControllerSecret) {
+			if conflict := detectPortConflictError(CoreLogPath()); conflict != "" {
+				_ = Stop()
+				return fmt.Errorf("端口被其他代理进程占用（%s），请检查是否同时启用了其他透明代理模块", conflict)
+			}
 			restoreSelectedNode(cfg)
 			return nil
 		}
+		if time.Since(startAt) >= 250*time.Millisecond {
+			if conflict := detectPortConflictError(CoreLogPath()); conflict != "" {
+				_ = Stop()
+				return fmt.Errorf("端口被其他代理进程占用（%s），请检查是否同时启用了其他透明代理模块", conflict)
+			}
+		}
 		if !pidAlive(pid) {
+			if conflict := detectPortConflictError(CoreLogPath()); conflict != "" {
+				return fmt.Errorf("端口被其他代理进程占用（%s），请检查是否同时启用了其他透明代理模块", conflict)
+			}
 			return fmt.Errorf("mihomo 启动后异常退出，请查看内核日志")
 		}
 		time.Sleep(120 * time.Millisecond)
 	}
-	if !portListening(config.RedirPort) || !portListening(config.ControllerPort) ||
-		(needWebRedir && !portListening(config.WebRedirPort)) ||
-		(needDNS && !DNSListening()) {
-		_ = Stop()
-		return errors.New("mihomo 监听端口未在超时内全部就绪，已自动回滚停止")
+	conflict := detectPortConflictError(CoreLogPath())
+	ctrlUp := portListening(config.ControllerPort)
+	apiOK := APIResponsive(cfg.ControllerSecret)
+	_ = Stop()
+	if conflict != "" {
+		return fmt.Errorf("端口被其他代理进程占用（%s），请检查是否同时启用了其他透明代理模块", conflict)
 	}
-	restoreSelectedNode(cfg)
-	return nil
+	if ctrlUp && !apiOK {
+		return errors.New("控制端口 19090 鉴权失败（可能被其他 Clash/Mihomo 进程占用），请检查是否装有冲突模块")
+	}
+	return errors.New("mihomo 监听端口未在超时内全部就绪，已自动回滚停止")
+}
+
+// detectPortConflictError inspects a mihomo log file for "bind: address already in use" errors
+// and returns a concise comma-separated list of conflicting listen addresses.
+func detectPortConflictError(logPath string) string {
+	raw, err := os.ReadFile(logPath)
+	if err != nil || len(raw) == 0 {
+		return ""
+	}
+	return parsePortConflictFromLog(string(raw))
+}
+
+func parsePortConflictFromLog(text string) string {
+	if !strings.Contains(strings.ToLower(text), "address already in use") {
+		return ""
+	}
+	seen := make(map[string]struct{})
+	var addrs []string
+	for _, line := range strings.Split(text, "\n") {
+		low := strings.ToLower(line)
+		if !strings.Contains(low, "address already in use") {
+			continue
+		}
+		addr := ""
+		if idx := strings.Index(line, "listen tcp "); idx >= 0 {
+			rest := line[idx+len("listen tcp "):]
+			if end := strings.Index(rest, ":"); end > 0 {
+				// ip:port: bind: ...
+				if end2 := strings.Index(rest[end+1:], ":"); end2 > 0 {
+					addr = strings.TrimSpace(rest[:end+1+end2])
+				}
+			}
+		} else if idx := strings.Index(line, "listen udp "); idx >= 0 {
+			rest := line[idx+len("listen udp "):]
+			if end := strings.Index(rest, ":"); end > 0 {
+				if end2 := strings.Index(rest[end+1:], ":"); end2 > 0 {
+					addr = strings.TrimSpace(rest[:end+1+end2])
+				}
+			}
+		}
+		if addr != "" {
+			if _, ok := seen[addr]; !ok {
+				seen[addr] = struct{}{}
+				addrs = append(addrs, addr)
+			}
+		}
+	}
+	if len(addrs) == 0 {
+		return "端口已被占用"
+	}
+	return strings.Join(addrs, ", ")
+}
+
+type DomainRouteMatch struct {
+	Domain      string `json:"domain"`
+	Action      string `json:"action"` // "proxy", "direct", "reject"
+	Reason      string `json:"reason"`
+	MatchedRule string `json:"matched_rule,omitempty"`
+}
+
+func domainMatchesSuffix(host, suffix string) bool {
+	return host == suffix || strings.HasSuffix(host, "."+suffix)
+}
+
+// ExplainDomainRoute evaluates how a domain will be routed under cfg's tri-state domain rules
+// (matching buildRules / buildWebSubRules semantics).
+func ExplainDomainRoute(cfg *config.Config, rawDomain string) DomainRouteMatch {
+	d := strings.ToLower(strings.TrimSpace(rawDomain))
+	if idx := strings.Index(d, "://"); idx >= 0 {
+		d = d[idx+3:]
+	}
+	if idx := strings.IndexAny(d, "/?#"); idx >= 0 {
+		d = d[:idx]
+	}
+	if h, _, err := net.SplitHostPort(d); err == nil && h != "" {
+		d = h
+	}
+	d = strings.TrimLeft(d, "+*.")
+	d = strings.TrimRight(d, ".")
+
+	res := DomainRouteMatch{Domain: d, Action: "direct"}
+	if d == "" || !config.ValidDomain(d) {
+		res.Reason = "请输入有效的域名（如 github.com 或 youtube.com）"
+		return res
+	}
+	if cfg == nil {
+		res.Reason = "未加载配置，默认直连"
+		return res
+	}
+	for _, r := range cfg.RejectDomainRules {
+		if domainMatchesSuffix(d, r) {
+			res.Action = "reject"
+			res.MatchedRule = "DOMAIN-SUFFIX," + r + ",REJECT"
+			res.Reason = "命中拦截域名规则（优先级最高，应用与网页均拦截）"
+			return res
+		}
+	}
+	for _, r := range cfg.DirectDomainRules {
+		if domainMatchesSuffix(d, r) {
+			res.Action = "direct"
+			res.MatchedRule = "DOMAIN-SUFFIX," + r + ",DIRECT"
+			res.Reason = "命中强制直连白名单（使用国内 DoH 解析直连）"
+			return res
+		}
+	}
+	if !cfg.DomainProxyEnabled {
+		res.Action = "direct"
+		res.Reason = "「按网站域名分流」开关未开启（仅已选代理应用会走代理，其余应用直连）"
+		return res
+	}
+	hasGithub := false
+	for _, r := range cfg.DomainRules {
+		if r == "github.com" || strings.HasSuffix(r, ".github.com") {
+			hasGithub = true
+			break
+		}
+	}
+	if hasGithub {
+		if d == "api.github.com" {
+			res.Action = "direct"
+			res.MatchedRule = "DOMAIN,api.github.com,DIRECT"
+			res.Reason = "GitHub API 强制直连（避免共享节点触发 403 限流）"
+			return res
+		}
+		if strings.Contains(d, "github-cloud") || strings.Contains(d, "github-production-") {
+			res.Action = "proxy"
+			res.MatchedRule = "DOMAIN-KEYWORD,github-cloud/production," + GroupMain
+			res.Reason = "命中 GitHub 下载/发布资源联动规则，走代理"
+			return res
+		}
+	}
+	for _, r := range cfg.DomainRules {
+		if domainMatchesSuffix(d, r) {
+			res.Action = "proxy"
+			res.MatchedRule = "DOMAIN-SUFFIX," + r + "," + GroupMain
+			res.Reason = "命中代理域名规则，走代理节点"
+			return res
+		}
+	}
+	for _, expanded := range expandDomains(cfg.DomainRules) {
+		if domainMatchesSuffix(d, expanded) {
+			res.Action = "proxy"
+			res.MatchedRule = "DOMAIN-SUFFIX," + expanded + "," + GroupMain
+			res.Reason = "命中关联静态/媒体域名联动规则，自动走代理节点"
+			return res
+		}
+	}
+	res.Action = "direct"
+	res.Reason = "未命中任何域名规则：浏览器/未选应用走直连（若所在 App 在代理名单中仍按应用走代理）"
+	return res
 }
 
 func restoreSelectedNode(cfg *config.Config) {
@@ -1906,12 +2076,39 @@ func TestAllNodes(secret string, onProgress func(*NodeListResult)) (*NodeListRes
 }
 
 func portListening(port int) bool {
+	if ok, available := tcpPortListeningInProc(port, []string{"/proc/net/tcp", "/proc/net/tcp6"}); available {
+		return ok
+	}
 	c, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", port), 150*time.Millisecond)
 	if err != nil {
 		return false
 	}
 	c.Close()
 	return true
+}
+
+// tcpPortListeningInProc checks /proc/net/tcp{,6} for a socket in TCP_LISTEN ("0A") state
+// on the given local port, avoiding loopback dial probes into redir listeners (17894/17895)
+// that otherwise trigger mihomo "reject loopback connection" warnings every watchdog tick.
+func tcpPortListeningInProc(port int, paths []string) (listening bool, procAvailable bool) {
+	if port <= 0 || port > 65535 {
+		return false, false
+	}
+	hexPort := fmt.Sprintf(":%04X", port)
+	for _, f := range paths {
+		raw, err := os.ReadFile(f)
+		if err != nil {
+			continue
+		}
+		procAvailable = true
+		for _, line := range strings.Split(string(raw), "\n") {
+			fields := strings.Fields(line)
+			if len(fields) >= 4 && strings.EqualFold(fields[3], "0A") && strings.HasSuffix(strings.ToUpper(fields[1]), hexPort) {
+				return true, true
+			}
+		}
+	}
+	return false, procAvailable
 }
 
 func pidAlive(pid int) bool {

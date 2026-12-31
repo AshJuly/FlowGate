@@ -80,6 +80,9 @@ type StatusResponse struct {
 	ActiveSub             *config.SubMeta   `json:"active_sub"`
 	Node                  string            `json:"node"`
 	ProxyNodes            []string          `json:"proxy_nodes"`
+	FavoriteNodes         []string          `json:"favorite_nodes"`
+	SubAutoUpdateDisabled bool              `json:"sub_auto_update_disabled"`
+	SubAutoUpdateHours    int               `json:"sub_auto_update_hours"`
 	AutoSelectEnabled     bool              `json:"auto_select_enabled"`
 	AutoSelectIntervalMin int               `json:"auto_select_interval_min"`
 	AutoSelectThresholdMs int               `json:"auto_select_threshold_ms"`
@@ -104,10 +107,11 @@ func DaemonVersionPath() string { return filepath.Join(config.RuntimeDir(), "dae
 func BootLogPath() string       { return filepath.Join(config.RuntimeDir(), "boot.log") }
 func LastErrorPath() string     { return filepath.Join(config.RuntimeDir(), "last_error.txt") }
 
-// TruncateRuntimeLogs 截断 boot/core 日志到 512KB 以内。
+// TruncateRuntimeLogs 截断 boot/core 日志到 512KB 以内，并清理过期临时任务文件。
 func TruncateRuntimeLogs() {
 	diag.TruncateLogFile(BootLogPath())
 	diag.TruncateLogFile(mihomo.CoreLogPath())
+	diag.CleanupStaleJobs(config.JobsDir(), 2*time.Hour, 15)
 }
 
 func recordLastError(err error) {
@@ -246,6 +250,9 @@ func BuildStatus(cfg *config.Config) *StatusResponse {
 	if cfg.ActiveSub() == nil && !(cfg.UseSystemProxy && sysProxy != nil) {
 		warnings = append(warnings, "尚未导入可用订阅，请在「订阅」页导入机场链接或本地配置。")
 	}
+	if conflicts := diag.DetectConflictModules(); len(conflicts) > 0 {
+		warnings = append(warnings, fmt.Sprintf("检测到可能冲突的透明代理模块：%s，建议停用或卸载冲突模块后重启，以免占用相同端口。", strings.Join(conflicts, "、")))
+	}
 	if oemWarns := netrules.CheckLiveOEMFirewallWarnings(cfg, uids); len(oemWarns) > 0 {
 		warnings = append(warnings, oemWarns...)
 	}
@@ -291,6 +298,9 @@ func BuildStatus(cfg *config.Config) *StatusResponse {
 		ActiveSub:             cfg.ActiveSub(),
 		Node:                  nodeNow,
 		ProxyNodes:            proxyNodes,
+		FavoriteNodes:         cfg.FavoriteNodes,
+		SubAutoUpdateDisabled: cfg.SubAutoUpdateDisabled,
+		SubAutoUpdateHours:    cfg.SubAutoUpdateHours,
 		AutoSelectEnabled:     cfg.AutoSelectEnabled,
 		AutoSelectIntervalMin: cfg.AutoSelectIntervalMin,
 		AutoSelectThresholdMs: cfg.AutoSelectThresholdMs,
@@ -613,6 +623,8 @@ func Dispatch(action string, rawPayload []byte) (any, error) {
 			MemoryProfile         *string `json:"memory_profile"`
 			UseSystemProxy        *bool   `json:"use_system_proxy"`
 			BypassSystemProxy     *bool   `json:"bypass_system_proxy"`
+			SubAutoUpdateDisabled *bool   `json:"sub_auto_update_disabled"`
+			SubAutoUpdateHours    *int    `json:"sub_auto_update_hours"`
 			AutoSelectEnabled     *bool   `json:"auto_select_enabled"`
 			AutoSelectIntervalMin *int    `json:"auto_select_interval_min"`
 			AutoSelectThresholdMs *int    `json:"auto_select_threshold_ms"`
@@ -642,6 +654,12 @@ func Dispatch(action string, rawPayload []byte) (any, error) {
 			if req.BypassSystemProxy != nil && *req.BypassSystemProxy != cfg.BypassSystemProxy {
 				cfg.BypassSystemProxy = *req.BypassSystemProxy
 				needRuntimeReload = true
+			}
+			if req.SubAutoUpdateDisabled != nil {
+				cfg.SubAutoUpdateDisabled = *req.SubAutoUpdateDisabled
+			}
+			if req.SubAutoUpdateHours != nil {
+				cfg.SubAutoUpdateHours = *req.SubAutoUpdateHours
 			}
 			if req.AutoSelectEnabled != nil {
 				cfg.AutoSelectEnabled = *req.AutoSelectEnabled
@@ -772,6 +790,9 @@ func Dispatch(action string, rawPayload []byte) (any, error) {
 		}
 		return handleSubRefresh(req.ID)
 
+	case "sub_update_all":
+		return handleSubUpdateAll()
+
 	case "sub_delete":
 		var req struct {
 			ID string `json:"id"`
@@ -879,6 +900,80 @@ func Dispatch(action string, rawPayload []byte) (any, error) {
 			SyncModulePropDescription(cfg, true)
 			return BuildStatus(cfg), nil
 		})
+
+	case "node_favorite":
+		var req struct {
+			Node     string `json:"node"`
+			Favorite *bool  `json:"favorite"`
+		}
+		if err := json.Unmarshal(rawPayload, &req); err != nil || strings.TrimSpace(req.Node) == "" {
+			return nil, errors.New("节点名称不能为空")
+		}
+		target := strings.TrimSpace(req.Node)
+		return withLockedConfig(func(cfg *config.Config) (any, error) {
+			idx := -1
+			for i, n := range cfg.FavoriteNodes {
+				if n == target {
+					idx = i
+					break
+				}
+			}
+			wantFav := idx < 0
+			if req.Favorite != nil {
+				wantFav = *req.Favorite
+			}
+			if wantFav && idx < 0 {
+				cfg.FavoriteNodes = append(cfg.FavoriteNodes, target)
+			} else if !wantFav && idx >= 0 {
+				cfg.FavoriteNodes = append(cfg.FavoriteNodes[:idx], cfg.FavoriteNodes[idx+1:]...)
+			}
+			if err := config.Save(cfg); err != nil {
+				return nil, err
+			}
+			return map[string]any{
+				"node":           target,
+				"favorite":       wantFav,
+				"favorite_nodes": cfg.FavoriteNodes,
+			}, nil
+		})
+
+	case "net_check":
+		cfg, err := config.Load()
+		if err != nil {
+			return nil, err
+		}
+		coreRunning, _ := mihomo.IsRunning()
+		nodeNow := ""
+		if coreRunning {
+			if nl := mihomo.GetNodeList(cfg.ControllerSecret); nl != nil {
+				nodeNow = nl.Now
+			}
+		}
+		return diag.RunNetCheck(config.MixedPort, coreRunning, nodeNow), nil
+
+	case "route_test":
+		cfg, err := config.Load()
+		if err != nil {
+			return nil, err
+		}
+		var req struct {
+			Domain string `json:"domain"`
+			Pkg    string `json:"pkg"`
+		}
+		if err := json.Unmarshal(rawPayload, &req); err != nil {
+			return nil, err
+		}
+		out := map[string]any{}
+		if strings.TrimSpace(req.Domain) != "" {
+			out["domain"] = mihomo.ExplainDomainRoute(cfg, req.Domain)
+		}
+		if strings.TrimSpace(req.Pkg) != "" {
+			out["app"] = apps.ExplainAppRoute(cfg, req.Pkg)
+		}
+		if len(out) == 0 {
+			return nil, errors.New("请输入要测试的域名或选择应用")
+		}
+		return out, nil
 
 	case "connections":
 		cfg, err := config.Load()
@@ -1287,6 +1382,126 @@ func handleSubRefresh(id string) (map[string]any, error) {
 	return res.(map[string]any), nil
 }
 
+func handleSubUpdateAll() (map[string]any, error) {
+	cfgSnap, err := config.Load()
+	if err != nil {
+		return nil, err
+	}
+	type subUpdateResult struct {
+		ID    string `json:"id"`
+		Name  string `json:"name"`
+		OK    bool   `json:"ok"`
+		Count int    `json:"count,omitempty"`
+		Error string `json:"error,omitempty"`
+	}
+	var targets []config.SubMeta
+	for _, s := range cfgSnap.Subs {
+		if strings.TrimSpace(s.URL) != "" {
+			targets = append(targets, s)
+		}
+	}
+	if len(targets) == 0 {
+		return map[string]any{
+			"total":   0,
+			"updated": 0,
+			"failed":  0,
+			"results": []subUpdateResult{},
+		}, nil
+	}
+
+	running, _ := mihomo.IsRunning()
+	proxyPort := 0
+	if running {
+		proxyPort = config.MixedPort
+	}
+
+	results := make([]subUpdateResult, 0, len(targets))
+	updatedCount := 0
+	failedCount := 0
+	activeUpdated := false
+
+	for _, s := range targets {
+		fetched, ferr := sub.FetchURL(s.URL, proxyPort)
+		if ferr != nil {
+			recordSubError(s.ID, ferr)
+			failedCount++
+			results = append(results, subUpdateResult{ID: s.ID, Name: s.Name, OK: false, Error: ferr.Error()})
+			continue
+		}
+		parsed, perr := sub.ParseContent(fetched.Content)
+		if perr != nil {
+			recordSubError(s.ID, perr)
+			failedCount++
+			results = append(results, subUpdateResult{ID: s.ID, Name: s.Name, OK: false, Error: perr.Error()})
+			continue
+		}
+		_, saveErr := withLockedConfig(func(cfg *config.Config) (any, error) {
+			idx := -1
+			for i, cur := range cfg.Subs {
+				if cur.ID == s.ID {
+					idx = i
+					break
+				}
+			}
+			if idx < 0 {
+				return nil, nil
+			}
+			target := cfg.Subs[idx]
+			dstPath := cfg.ResolveSubPath(target.ID)
+			if err := sub.SaveNormalizedProxies(dstPath, parsed.Proxies); err != nil {
+				target.LastError = err.Error()
+				target.LastErrorAt = time.Now().Format(time.RFC3339)
+				cfg.Subs[idx] = target
+				_ = config.Save(cfg)
+				return nil, err
+			}
+			target.Format = parsed.Format
+			target.Count = len(parsed.Proxies)
+			target.UpdatedAt = time.Now().Format(time.RFC3339)
+			target.LastError = ""
+			target.LastErrorAt = ""
+			if fetched.UserInfo != "" {
+				target.UserInfo = fetched.UserInfo
+			}
+			cfg.Subs[idx] = target
+			if cfg.ActiveSubID == target.ID {
+				activeUpdated = true
+			}
+			return nil, config.Save(cfg)
+		})
+		if saveErr != nil {
+			failedCount++
+			results = append(results, subUpdateResult{ID: s.ID, Name: s.Name, OK: false, Error: saveErr.Error()})
+			continue
+		}
+		updatedCount++
+		results = append(results, subUpdateResult{ID: s.ID, Name: s.Name, OK: true, Count: len(parsed.Proxies)})
+	}
+
+	var applyErrMsg string
+	if activeUpdated {
+		_, _ = withLockedConfig(func(cfg *config.Config) (any, error) {
+			mihomo.ResetDelayCache(mihomo.SubScopeFromConfig(cfg))
+			if cfg.Enabled {
+				if err := ApplyRuntime(cfg); err != nil {
+					applyErrMsg = err.Error()
+				}
+			}
+			return nil, nil
+		})
+	}
+	out := map[string]any{
+		"total":   len(targets),
+		"updated": updatedCount,
+		"failed":  failedCount,
+		"results": results,
+	}
+	if applyErrMsg != "" {
+		out["apply_error"] = applyErrMsg
+	}
+	return out, nil
+}
+
 func handleSubUpdate(id, name, rawURL string) (map[string]any, error) {
 	rawURL = strings.TrimSpace(rawURL)
 	name = strings.TrimSpace(name)
@@ -1400,19 +1615,7 @@ func jobPath(id string) string {
 }
 
 func cleanupStaleJobs() {
-	entries, err := os.ReadDir(config.JobsDir())
-	if err != nil {
-		return
-	}
-	cutoff := time.Now().Add(-30 * time.Minute)
-	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
-			continue
-		}
-		if info, err := e.Info(); err == nil && info.ModTime().Before(cutoff) {
-			_ = os.Remove(filepath.Join(config.JobsDir(), e.Name()))
-		}
-	}
+	diag.CleanupStaleJobs(config.JobsDir(), 2*time.Hour, 15)
 }
 
 func writeJob(rec *JobRecord) error {

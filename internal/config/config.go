@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 const (
@@ -17,7 +18,7 @@ const (
 
 	DefaultModuleID   = "ashflow"
 	DefaultModuleName = "FlowGate 分流代理"
-	DefaultVersion    = "2.7.0"
+	DefaultVersion    = "2.8.0"
 	DefaultAuthor     = "AshJuly"
 
 	MixedPort      = 17890
@@ -93,6 +94,9 @@ type Config struct {
 	BypassSystemProxy  bool      `json:"bypass_system_proxy"`
 	ActiveSubID           string    `json:"active_sub"`
 	SelectedNode          string    `json:"node"`
+	FavoriteNodes         []string  `json:"favorite_nodes,omitempty"`
+	SubAutoUpdateDisabled bool      `json:"sub_auto_update_disabled,omitempty"`
+	SubAutoUpdateHours    int       `json:"sub_auto_update_hours,omitempty"`
 	AutoSelectEnabled     bool      `json:"auto_select_enabled"`
 	AutoSelectIntervalMin int       `json:"auto_select_interval_min"`
 	AutoSelectThresholdMs int       `json:"auto_select_threshold_ms"`
@@ -196,6 +200,9 @@ func DefaultConfig() *Config {
 		UseSystemProxy:        false,
 		BypassSystemProxy:     true,
 		SelectedNode:          "自动选择",
+		FavoriteNodes:         []string{},
+		SubAutoUpdateDisabled: false,
+		SubAutoUpdateHours:    24,
 		AutoSelectEnabled:     true,
 		AutoSelectIntervalMin: 5,
 		AutoSelectThresholdMs: 800,
@@ -264,6 +271,28 @@ func Normalize(c *Config) {
 	if c.AppRoutingMode != "bypass" {
 		c.AppRoutingMode = "selected"
 	}
+	switch c.SubAutoUpdateHours {
+	case 12, 24, 72:
+	default:
+		c.SubAutoUpdateHours = 24
+	}
+	if len(c.FavoriteNodes) == 0 {
+		c.FavoriteNodes = []string{}
+	} else {
+		fSeen := make(map[string]struct{}, len(c.FavoriteNodes))
+		cleanFav := make([]string, 0, len(c.FavoriteNodes))
+		for _, fn := range c.FavoriteNodes {
+			fn = strings.TrimSpace(fn)
+			if fn == "" {
+				continue
+			}
+			if _, ok := fSeen[fn]; !ok {
+				fSeen[fn] = struct{}{}
+				cleanFav = append(cleanFav, fn)
+			}
+		}
+		c.FavoriteNodes = cleanFav
+	}
 
 	seen := make(map[string]struct{}, len(c.SelectedPackages))
 	cleanPkgs := make([]string, 0, len(c.SelectedPackages))
@@ -315,6 +344,20 @@ func cleanDomainSlice(in []string, exclude map[string]struct{}) []string {
 		}
 	}
 	return out
+}
+
+// EffectiveSubAutoUpdateInterval returns the configured automatic subscription refresh interval,
+// or 0 when automatic subscription refresh is disabled.
+func (c *Config) EffectiveSubAutoUpdateInterval() time.Duration {
+	if c == nil || c.SubAutoUpdateDisabled {
+		return 0
+	}
+	switch c.SubAutoUpdateHours {
+	case 12, 24, 72:
+		return time.Duration(c.SubAutoUpdateHours) * time.Hour
+	default:
+		return 24 * time.Hour
+	}
 }
 
 // IsBypassAppMode reports whether SelectedPackages acts as a domestic-direct bypass list

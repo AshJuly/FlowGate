@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 
@@ -110,6 +111,9 @@ func BuildFeedback(cfg *config.Config, req FeedbackRequest) *FeedbackResult {
 	_, fbUIDMap := apps.ResolveUIDs(pkgs)
 
 	var highlights []string
+	if conflicts := DetectConflictModules(); len(conflicts) > 0 {
+		highlights = append(highlights, fmt.Sprintf("检测到可能冲突的透明代理模块：%s（请卸载或停用后重启，避免端口冲突）", strings.Join(conflicts, ", ")))
+	}
 	if !coreRunning && cfg.Enabled {
 		highlights = append(highlights, "代理已启用，但 mihomo 内核当前未运行")
 	}
@@ -168,6 +172,8 @@ func BuildFeedback(cfg *config.Config, req FeedbackRequest) *FeedbackResult {
 
 	b.WriteString("## 最近内核日志\n")
 	b.WriteString(Redact(ReadLogTail(mihomo.CoreLogPath(), 60)))
+	b.WriteString("\n\n## 最近守护进程日志\n")
+	b.WriteString(Redact(ReadLogTail(filepath.Join(config.RuntimeDir(), "boot.log"), 50)))
 	b.WriteString("\n")
 
 	report := b.String()
@@ -495,4 +501,117 @@ func indexByte(b []byte, c byte) int {
 		}
 	}
 	return -1
+}
+
+var conflictModuleKeywords = []string{
+	"ksu_proxy",
+	"box_for_root",
+	"box4magisk",
+	"box4ksu",
+	"clash",
+	"mihomo",
+	"sing-box",
+	"singbox",
+	"surfboard",
+	"flowgate",
+	"tproxy",
+	"v2ray",
+	"xray",
+}
+
+// DetectConflictModules scans /data/adb/modules for other enabled transparent proxy modules
+// that may bind the same ports or conflict with FlowGate's iptables rules.
+func DetectConflictModules() []string {
+	return detectConflictModulesInDir("/data/adb/modules")
+}
+
+func detectConflictModulesInDir(modulesDir string) []string {
+	entries, err := os.ReadDir(modulesDir)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		id := e.Name()
+		if id == config.DefaultModuleID {
+			continue
+		}
+		modPath := filepath.Join(modulesDir, id)
+		if _, err := os.Stat(filepath.Join(modPath, "disable")); err == nil {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(modPath, "remove")); err == nil {
+			continue
+		}
+		lowID := strings.ToLower(id)
+		propName := ""
+		lowProp := ""
+		if raw, err := os.ReadFile(filepath.Join(modPath, "module.prop")); err == nil {
+			lowProp = strings.ToLower(string(raw))
+			for _, line := range strings.Split(string(raw), "\n") {
+				if strings.HasPrefix(strings.TrimSpace(line), "name=") {
+					propName = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "name="))
+					break
+				}
+			}
+		}
+		matched := false
+		for _, kw := range conflictModuleKeywords {
+			if strings.Contains(lowID, kw) || strings.Contains(lowProp, kw) {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			continue
+		}
+		if propName != "" && propName != id {
+			out = append(out, fmt.Sprintf("%s (%s)", propName, id))
+		} else {
+			out = append(out, id)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// CleanupStaleJobs deletes job_*.json files older than maxAge and trims excess files
+// beyond the newest maxKeep entries so runtime/jobs never grows unboundedly.
+func CleanupStaleJobs(dir string, maxAge time.Duration, maxKeep int) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	type jobFile struct {
+		path    string
+		modTime time.Time
+	}
+	cutoff := time.Now().Add(-maxAge)
+	var kept []jobFile
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasPrefix(e.Name(), "job_") || !strings.HasSuffix(e.Name(), ".json") {
+			continue
+		}
+		full := filepath.Join(dir, e.Name())
+		info, err := e.Info()
+		if err != nil {
+			continue
+		}
+		if maxAge > 0 && info.ModTime().Before(cutoff) {
+			_ = os.Remove(full)
+			continue
+		}
+		kept = append(kept, jobFile{path: full, modTime: info.ModTime()})
+	}
+	if maxKeep > 0 && len(kept) > maxKeep {
+		sort.Slice(kept, func(i, j int) bool {
+			return kept[i].modTime.After(kept[j].modTime)
+		})
+		for _, old := range kept[maxKeep:] {
+			_ = os.Remove(old.path)
+		}
+	}
 }
