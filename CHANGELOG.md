@@ -1,5 +1,10 @@
 # FlowGate 更新日志
 
+## v2.8.1
+
+- **修复 Android 实机「网络自检」TLS 握手失败**：`net_check` 与 Go 守护进程自动加载模块内置 `etc/cacert.pem` 根证书，修复 Cloudflare 出口 IP、Google / GitHub / OpenAI 及国内直连在实机上误报「TLS 握手失败」的问题。
+- **优化分流命中查询与 WebUI 细节**：后端统一智能匹配已安装应用包名/名称与域名（兼容非常规前缀包名）；节点地区筛选胶囊不再把机场流量/到期提示伪节点算作独立「其他」地区；修复新版卡片与自检弹窗边框配色变量。
+
 ## v2.8.0
 
 - **管理器在线更新 (`updateJson`)**：支持在 KernelSU / SukiSU / Magisk 管理器内直接检测并一键更新 FlowGate 模块。

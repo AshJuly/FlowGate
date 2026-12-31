@@ -62,6 +62,26 @@ func TestV280FavoriteRouteTestAndSubAutoUpdate(t *testing.T) {
 		t.Fatalf("unexpected route_test result: %s", string(b))
 	}
 
+	// 2b. route_test unified query (by display name & configured package)
+	qtRaw, err := Dispatch("route_test", []byte(`{"query":"YouTube"}`))
+	if err != nil {
+		t.Fatalf("route_test query=YouTube failed: %v", err)
+	}
+	qb, _ := json.Marshal(qtRaw)
+	if string(qb) == "" || !json.Valid(qb) {
+		t.Fatalf("invalid query response: %s", string(qb))
+	}
+	var qt struct {
+		App struct {
+			Package string `json:"package"`
+			Action  string `json:"action"`
+		} `json:"app"`
+	}
+	_ = json.Unmarshal(qb, &qt)
+	if qt.App.Package != "com.google.android.youtube" || qt.App.Action != "proxy" {
+		t.Fatalf("expected unified query YouTube -> com.google.android.youtube proxy, got %s", string(qb))
+	}
+
 	// 3. config_set sub auto update interval & disable
 	if _, err := Dispatch("config_set", []byte(`{"sub_auto_update_hours":12,"sub_auto_update_disabled":false}`)); err != nil {
 		t.Fatalf("config_set 12h failed: %v", err)

@@ -2,15 +2,21 @@ package diag
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
+
+	"flowgate/internal/config"
 )
 
 type NetCheckItem struct {
@@ -40,9 +46,22 @@ type NetCheckResult struct {
 	Checks      []NetCheckItem `json:"checks"`
 }
 
+func loadProbeRootCAs() *x509.CertPool {
+	pool, _ := x509.SystemCertPool()
+	if pool == nil {
+		pool = x509.NewCertPool()
+	}
+	caPath := filepath.Join(config.ModuleDir(), "etc", "cacert.pem")
+	if pem, err := os.ReadFile(caPath); err == nil {
+		pool.AppendCertsFromPEM(pem)
+	}
+	return pool
+}
+
 func newProbeClient(proxyURL string, timeout time.Duration) *http.Client {
 	tr := &http.Transport{
 		DisableKeepAlives:     true,
+		TLSClientConfig:       &tls.Config{RootCAs: loadProbeRootCAs()},
 		TLSHandshakeTimeout:   timeout,
 		ResponseHeaderTimeout: timeout,
 		DialContext: (&net.Dialer{

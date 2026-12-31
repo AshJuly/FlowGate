@@ -31,6 +31,11 @@ KernelSU / Magisk 模块（SukiSU 等 KernelSU 分支同样可用）。Go 守护
 
 ## 更新记录
 
+### v2.8.1
+
+- **修复 Android 实机「网络自检」HTTPS 证书信任失败**：`flowgate` 守护进程与 `net_check` 探测客户端自动加载内置 `etc/cacert.pem` 根证书（同步注入 `SSL_CERT_FILE`），彻底解决 Android 下 Cloudflare 出口 IP、Google / GitHub / OpenAI 与国内直连误报「TLS 握手失败」的问题。
+- **修复分流命中查询与界面细节**：后端 `route_test` 新增统一 `query` 智能识别（支持任意非标准包名前缀与中文应用名），节点地区筛选自动排除机场流量/到期提示伪节点，修复新版弹窗与卡片边框变量引用。
+
 ### v2.8.0
 
 - **管理器在线更新支持 (`updateJson`)**：在 `module.prop` 内置 `updateJson` 指向 GitHub 云端仓库，支持 KernelSU / SukiSU / Magisk 管理器内一键检测并更新模块与查看更新日志。

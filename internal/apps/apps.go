@@ -364,6 +364,54 @@ type AppRouteMatch struct {
 	Exempt  bool   `json:"exempt,omitempty"`
 }
 
+// FindPackageByQuery matches an installed or configured package by exact package name,
+// exact display name, or (when query has no dot/slash) case-insensitive substring of display name.
+func FindPackageByQuery(cfg *config.Config, query string) string {
+	q := strings.TrimSpace(query)
+	if q == "" {
+		return ""
+	}
+	low := strings.ToLower(q)
+	installed := ListInstalled()
+	for _, a := range installed {
+		if strings.ToLower(a.Package) == low {
+			return a.Package
+		}
+	}
+	for _, a := range installed {
+		if strings.ToLower(a.Name) == low {
+			return a.Package
+		}
+	}
+	if !strings.ContainsAny(q, "./:") {
+		for _, a := range installed {
+			if strings.Contains(strings.ToLower(a.Name), low) {
+				return a.Package
+			}
+		}
+	}
+	if cfg != nil {
+		for _, p := range cfg.SelectedPackages {
+			if strings.ToLower(p) == low {
+				return p
+			}
+		}
+	}
+	for pkg, label := range builtinAppNames {
+		if strings.ToLower(pkg) == low || strings.ToLower(label) == low {
+			return pkg
+		}
+	}
+	if !strings.ContainsAny(q, "./:") {
+		for pkg, label := range builtinAppNames {
+			if strings.Contains(strings.ToLower(label), low) {
+				return pkg
+			}
+		}
+	}
+	return ""
+}
+
 // ExplainAppRoute evaluates how a specific package is routed under cfg.
 func ExplainAppRoute(cfg *config.Config, pkg string) AppRouteMatch {
 	pkg = strings.TrimSpace(pkg)

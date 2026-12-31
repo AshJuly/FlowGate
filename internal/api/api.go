@@ -957,6 +957,7 @@ func Dispatch(action string, rawPayload []byte) (any, error) {
 			return nil, err
 		}
 		var req struct {
+			Query  string `json:"query"`
 			Domain string `json:"domain"`
 			Pkg    string `json:"pkg"`
 		}
@@ -964,11 +965,19 @@ func Dispatch(action string, rawPayload []byte) (any, error) {
 			return nil, err
 		}
 		out := map[string]any{}
-		if strings.TrimSpace(req.Domain) != "" {
-			out["domain"] = mihomo.ExplainDomainRoute(cfg, req.Domain)
-		}
-		if strings.TrimSpace(req.Pkg) != "" {
-			out["app"] = apps.ExplainAppRoute(cfg, req.Pkg)
+		if q := strings.TrimSpace(req.Query); q != "" && strings.TrimSpace(req.Domain) == "" && strings.TrimSpace(req.Pkg) == "" {
+			if matchedPkg := apps.FindPackageByQuery(cfg, q); matchedPkg != "" {
+				out["app"] = apps.ExplainAppRoute(cfg, matchedPkg)
+			} else {
+				out["domain"] = mihomo.ExplainDomainRoute(cfg, q)
+			}
+		} else {
+			if strings.TrimSpace(req.Domain) != "" {
+				out["domain"] = mihomo.ExplainDomainRoute(cfg, req.Domain)
+			}
+			if strings.TrimSpace(req.Pkg) != "" {
+				out["app"] = apps.ExplainAppRoute(cfg, req.Pkg)
+			}
 		}
 		if len(out) == 0 {
 			return nil, errors.New("请输入要测试的域名或选择应用")

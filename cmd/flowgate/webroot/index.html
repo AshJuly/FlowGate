@@ -1952,7 +1952,7 @@ dialog.m3-modal::backdrop{overflow:hidden;overscroll-behavior:contain}
 .node-fav-btn:hover{background:var(--surface-3);color:var(--text)}
 .node-fav-btn.on{color:#F59E0B}
 .node-fav-btn svg{width:16px;height:16px}
-.route-test-box{margin-top:12px;padding:10px 12px;border-radius:14px;background:var(--surface-2);border:1px solid var(--line)}
+.route-test-box{margin-top:12px;padding:10px 12px;border-radius:14px;background:var(--surface-2);border:1px solid var(--border)}
 .route-test-row{display:flex;gap:8px;align-items:center}
 .route-test-row .input{min-width:0;flex:1;height:36px;font-size:13px}
 .route-test-res{margin-top:8px;display:flex;align-items:flex-start;gap:8px;font-size:12.5px;line-height:1.45;color:var(--text-2);flex-wrap:wrap}
@@ -1962,15 +1962,15 @@ dialog.m3-modal::backdrop{overflow:hidden;overscroll-behavior:contain}
 .route-test-res .rt-badge.reject{background:var(--bad-soft);color:var(--bad-text)}
 .route-test-res .rt-main{min-width:0;flex:1;word-break:break-word}
 .route-test-res .rt-rule{display:block;margin-top:2px;font-family:var(--mono);font-size:11px;color:var(--text-3)}
-.sub-auto-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;margin-bottom:12px;border-radius:14px;background:var(--surface-2);border:1px solid var(--line);flex-wrap:wrap}
+.sub-auto-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;margin-bottom:12px;border-radius:14px;background:var(--surface-2);border:1px solid var(--border);flex-wrap:wrap}
 .sub-auto-bar .t{font-size:13px;font-weight:600;color:var(--text)}
 .sub-auto-bar .d{font-size:11.5px;color:var(--text-3);margin-top:2px}
 .sub-head-acts{display:flex;align-items:center;gap:8px}
-.nc-exit-card{padding:12px 14px;border-radius:14px;background:var(--surface-2);border:1px solid var(--line);margin-bottom:12px}
+.nc-exit-card{padding:12px 14px;border-radius:14px;background:var(--surface-2);border:1px solid var(--border);margin-bottom:12px}
 .nc-exit-ip{font-size:18px;font-weight:700;font-family:var(--mono);color:var(--text);word-break:break-all}
 .nc-exit-meta{font-size:12px;color:var(--text-2);margin-top:4px}
 .nc-list{display:flex;flex-direction:column;gap:8px}
-.nc-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-radius:12px;background:var(--surface-2);border:1px solid var(--line)}
+.nc-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-radius:12px;background:var(--surface-2);border:1px solid var(--border)}
 .nc-row-l{min-width:0;flex:1}
 .nc-row-name{font-size:13.5px;font-weight:600;color:var(--text)}
 .nc-row-sub{font-size:11.5px;color:var(--text-3);margin-top:2px;word-break:break-word}
@@ -4715,8 +4715,13 @@ dialog.m3-modal::backdrop{overflow:hidden;overscroll-behavior:contain}
     return '<span class="loss-badge' + (eff.pct >= 50 ? ' bad' : '') + '">丢包 ' + eff.pct + '%</span>';
   }
 
+  function isInfoBannerNode(name){
+    return /剩余流量|套餐到期|到期时间|距离下次|重置剩余|官网|发布页|防失联|更新订阅|流量已用|流量耗尽|过期时间|已过期|套餐异常|设备过多|设备超限|禁止测速|维护中|节点故障|官方群|客服|公告|备用地址/.test(String(name || ""));
+  }
+
   function detectNodeRegion(name){
     var s = String(name || "");
+    if (isInfoBannerNode(s)) return "info";
     var u = s.toUpperCase();
     if (/香港|港|🇭🇰|\bHK\b|HONG\s*KONG|HKG/i.test(s)) return "hk";
     if (/日本|东京|大阪|埼玉|🇯🇵|\bJP\b|JAPAN|TOKYO|OSAKA|NRT|KIX/i.test(s)) return "jp";
@@ -7986,20 +7991,13 @@ dialog.m3-modal::backdrop{overflow:hidden;overscroll-behavior:contain}
       toast("请输入域名（如 api.github.com）或应用名/包名");
       return;
     }
-    var payload = {};
-    var matchedApp = null;
-    var low = raw.toLowerCase();
+    var payload = {query: raw};
     if (state.apps && state.apps.length) {
-      matchedApp = state.apps.find(function(a){ return (a.package || "").toLowerCase() === low; }) ||
+      var low = raw.toLowerCase();
+      var matchedApp = state.apps.find(function(a){ return (a.package || "").toLowerCase() === low; }) ||
         state.apps.find(function(a){ return (a.name || "").toLowerCase() === low; }) ||
         (!/[./:]/.test(raw) ? state.apps.find(function(a){ return (a.name || "").toLowerCase().indexOf(low) >= 0; }) : null);
-    }
-    if (matchedApp) {
-      payload.pkg = matchedApp.package;
-    } else if (/^[a-z][a-z0-9_]*(\.[a-z0-9_]+){2,}$/i.test(raw) && /^(com|org|net|io|me|cn|tw|jp|ai|app|dev|tv|moe)\./i.test(raw) && !raw.endsWith(".com") && !raw.endsWith(".org") && !raw.endsWith(".net") && !raw.endsWith(".cn") && !raw.endsWith(".io") && !raw.endsWith(".ai")) {
-      payload.pkg = raw;
-    } else {
-      payload.domain = raw;
+      if (matchedApp) payload = {pkg: matchedApp.package};
     }
     setBusy(btn, true, "查询中");
     try {

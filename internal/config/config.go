@@ -18,7 +18,7 @@ const (
 
 	DefaultModuleID   = "ashflow"
 	DefaultModuleName = "FlowGate 分流代理"
-	DefaultVersion    = "2.8.0"
+	DefaultVersion    = "2.8.1"
 	DefaultAuthor     = "AshJuly"
 
 	MixedPort      = 17890
@@ -53,6 +53,13 @@ func init() {
 			}
 		}
 		_ = os.Setenv("PATH", cur)
+		// Ensure Go's static binary (CGO_ENABLED=0) trusts the bundled Mozilla CA roots on Android.
+		if strings.TrimSpace(os.Getenv("SSL_CERT_FILE")) == "" {
+			caPath := filepath.Join(ModuleDir(), "etc", "cacert.pem")
+			if _, err := os.Stat(caPath); err == nil {
+				_ = os.Setenv("SSL_CERT_FILE", caPath)
+			}
+		}
 	}
 }
 
